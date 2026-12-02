@@ -84,7 +84,7 @@ async def health():
     cleanup_jobs()
     soffice = find_libreoffice()
     return {'ok':True,'offline':True,'office':bool(soffice),
-            'version':'1.2.0','engine':f'PyMuPDF {fitz.VersionBind}',
+            'version':'1.3.0','engine':f'PyMuPDF {fitz.VersionBind}',
             'tools':len(ALL_TOOLS)}
 
 

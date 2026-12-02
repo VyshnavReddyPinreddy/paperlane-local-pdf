@@ -1,33 +1,32 @@
-
-# Python virtual environments
+# Python environments and generated files
 .venv/
 venv/
 env/
-
-# Python caches
 __pycache__/
 *.py[cod]
 .pytest_cache/
+*.egg-info/
 
-# IDE and operating system files
+# Sensitive local configuration
+.env
+.env.*
+!.env.example
+
+# Local processing outputs
+uploads/
+outputs/
+output/
+logs/
+*.log
+tmp/
+temp/
+
+# IDE / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# Local configuration
-.env
-.env.*
-!.env.example
-
-# Temporary PDF processing files
-tmp/
-temp/
-uploads/
-outputs/
-*.log
-
-# Build artifacts
+# Build outputs
 build/
 dist/
-*.egg-info/

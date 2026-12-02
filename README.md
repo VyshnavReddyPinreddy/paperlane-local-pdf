@@ -10,7 +10,15 @@ A clean, private PDF website that runs **entirely on your computer** through `ht
 4. Your browser opens at `http://127.0.0.1:8765`.
 5. To close the application, close the command prompt window or press **Ctrl+C** in it.
 
-The start script does not install LibreOffice. For Word, PowerPoint, Excel and HTML conversion, install the **offline LibreOffice desktop app** from [libreoffice.org](https://www.libreoffice.org/), then restart Paperlane. If you already have it, Paperlane normally finds it automatically. You can set the `LIBREOFFICE_PATH` environment variable to the full path to `soffice.exe` if auto-detection fails.
+### Local Office and HTML conversion (v1.3)
+
+- **Word, PowerPoint, Excel:** Paperlane first tries locally installed LibreOffice. If missing or conversion fails, it uses the matching **installed desktop Microsoft Office application on Windows** through `pywin32` COM. Microsoft 365 web apps do not count as installed desktop applications.
+- **HTML:** Paperlane tries LibreOffice first, then a locally installed Microsoft Edge/Chromium engine through Playwright. Playwright Python is installed by `requirements.txt`; Windows Edge usually needs no separate browser installation. If no Chromium-based engine is found, run `.venv\Scripts\python.exe -m playwright install chromium` once (downloads browser binaries).
+- Both engines are **local**, without cloud-based conversion. Remote network resources are blocked in Chromium, and Paperlane strips common external HTML links/scripts before handing the HTML to the engine. For trusted documents only.
+- **After updating an existing v1.2 installation**, run `.venv\Scripts\python.exe -m pip install -r requirements.txt` once, or use the updated Windows launcher which checks and installs missing dependencies.
+- You can set `LIBREOFFICE_PATH` to the full path to `soffice.exe` if auto-detection fails.
+- If neither local engine is available, the tool reports that it cannot convert the file. Conversion is not guaranteed to preserve every advanced formatting feature.
+
 
 ## Mac and Linux
 
@@ -43,8 +51,8 @@ If Python venv support is missing on Ubuntu, install `python3-venv` through your
 
 - **Compress PDF:** Lossless mode rearranges/compresses PDF structures; balanced/strong additionally downsample and recompress compatible embedded photographic images. Text and vector objects remain searchable and selectable. Sometimes output cannot be made smaller; compression is not a guarantee.
 - **Scan to PDF:** Combines images/camera photos into PDF. Does **not** communicate directly with a USB flatbed scanner or perform OCR.
-- **Convert Word/PowerPoint/Excel:** Uses local LibreOffice headless conversion. Complicated MS Office layouts, unusual fonts, and complex spreadsheets may differ from Microsoft Office's own PDF exporter.
-- **HTML to PDF:** Uses LibreOffice's HTML import, not a full browser rendering engine. Scripts/iframes and common external resource references are stripped to reduce exposure to external resources, and some advanced CSS may not reproduce accurately. For trusted HTML only.
+- **Convert Word/PowerPoint/Excel:** Uses LibreOffice first, then installed Microsoft Office on Windows. Fonts and complex layouts can vary between engines.
+- **HTML to PDF:** Uses LibreOffice first, then local Edge/Chromium print-to-PDF. Scripts/iframes and common external references are stripped. Chromium requests to non-local URLs are blocked. For trusted HTML only.
 - **Crop PDF:** Adjusts the visible crop box. It does **not securely redact** content outside the crop area.
 - **Unlock PDF:** Requires the correct document password. This is **not** a password-cracking tool.
 - **Protect PDF:** Uses AES-256 encryption. Use separate opening and owner passwords for meaningful permission restrictions. PDF permissions depend on the viewer respecting them; encryption is the important confidentiality control.
@@ -75,7 +83,8 @@ Use `python app.py --port 8888` if the default port is busy. No `.env`, keys, da
 ```
 Paperlane_Local_PDF/
 ├── app.py                 # localhost-only FastAPI HTTP application
-├── engine.py              # PDF, image and office converters
+├── engine.py              # PDF and image operations
+├── conversion.py          # LibreOffice / Microsoft Office / Chromium fallback
 ├── static/
 │   ├── index.html         # website
 │   ├── style.css          # responsive design
@@ -95,7 +104,7 @@ Paperlane_Local_PDF/
 
 **Python not found** — Install Python 3.10+ and check Add Python to PATH. Restart your terminal.
 
-**LibreOffice not detected** — Install LibreOffice desktop, close and reopen Paperlane. Alternatively supply `LIBREOFFICE_PATH` as the `soffice.exe` location.
+**LibreOffice not detected** — On Windows, a matching installed Microsoft Office desktop application is used as a fallback. For HTML, local Edge/Chromium is used. Check that `pywin32` and `playwright` were installed via the updated requirements. Set `LIBREOFFICE_PATH` to a custom `soffice.exe` location if needed.
 
 **Windows Defender/SmartScreen displays a warning** — The ZIP contains readable Python and JavaScript source code, not a signed `.exe`. You can inspect the files yourself before running. Do not disable your antivirus.
 
@@ -108,3 +117,16 @@ Paperlane_Local_PDF/
 ## Release notes (v1.0)
 
 This first version is a fully local web application, **not yet a bundled native Windows `.exe`**. A native desktop package can be built after you test the tool behavior and UI. No changes are needed to your sensitive documents or the network settings for normal use.
+
+## Keeping the GitHub repository clean
+
+Use the included `.gitignore`. If you accidentally committed your local Python environment and cache, remove them from Git tracking **without deleting local files**:
+
+```bash
+git rm -r --cached .venv __pycache__
+git add .gitignore
+git commit -m "Stop tracking local Python environment and cache"
+git push origin main
+```
+
+These entries are no longer in the latest checkout but remain in historical commits unless history is separately rewritten.

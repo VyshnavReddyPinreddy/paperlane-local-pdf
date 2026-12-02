@@ -117,47 +117,14 @@ def save_pdf(doc: fitz.Document, dest: Path, *, encrypted=False, user_pw='', own
         doc.close()
 
 
-def find_libreoffice() -> str | None:
-    env = os.environ.get('LIBREOFFICE_PATH', '').strip('"')
-    if env and Path(env).is_file():
-        return env
-    for cmd in ('soffice', 'libreoffice'):
-        result = shutil.which(cmd)
-        if result:
-            return result
-    if os.name == 'nt':
-        candidates = [Path(os.environ.get('PROGRAMFILES', 'C:/Program Files')) / 'LibreOffice/program/soffice.exe',
-                      Path(os.environ.get('PROGRAMFILES(X86)', 'C:/Program Files (x86)')) / 'LibreOffice/program/soffice.exe']
-        for path in candidates:
-            if path.is_file():
-                return str(path)
-    return None
+from conversion import ConversionError, convert_to_pdf, find_libreoffice
 
 
-def office_to_pdf(src: Path, dest: Path, temp: Path):
-    soffice = find_libreoffice()
-    if not soffice:
-        raise ToolError('LibreOffice is not installed or could not be found. Install the desktop LibreOffice app, then restart Paperlane. No online service is used.')
-    outputdir = temp / ('office-output-' + src.stem)
-    outputdir.mkdir(exist_ok=True)
-    profile = temp / ('lo-profile-' + src.stem)
+def office_to_pdf(src: Path, dest: Path, temp: Path, tool: str):
     try:
-        command = [soffice, '-env:UserInstallation=' + profile.resolve().as_uri(),
-                   '--headless', '--convert-to', 'pdf', '--outdir', str(outputdir), str(src)]
-        lo_env = os.environ.copy()
-        if os.name != 'nt':
-            lo_env.pop('DISPLAY', None)
-            lo_env['SAL_USE_VCLPLUGIN'] = 'svp'
-        result = subprocess.run(command, capture_output=True, text=True, timeout=600, env=lo_env)
-    except subprocess.TimeoutExpired as ex:
-        raise ToolError(f'LibreOffice took too long converting {src.name}.') from ex
-    except OSError as ex:
-        raise ToolError(f'Could not start LibreOffice: {ex}') from ex
-    produced = outputdir / (src.stem + '.pdf')
-    if result.returncode != 0 or not produced.is_file() or produced.stat().st_size == 0:
-        details = (result.stderr or result.stdout or '').strip()[-350:]
-        raise ToolError(f'LibreOffice could not convert {src.name}. {details}')
-    shutil.move(produced, dest)
+        return convert_to_pdf(src, dest, temp, tool)
+    except ConversionError as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def sanitize_html(src: Path):
@@ -496,7 +463,7 @@ def process(tool: str, inputs: list[Path], names: list[str], opts: dict, tmp: Pa
             target = outdir / f'{stem}.pdf'
             if tool == 'html-pdf':
                 sanitize_html(src)
-            office_to_pdf(src,target,tmp)
+            office_to_pdf(src,target,tmp,tool)
             results.append(target)
     elif tool == 'pdf-jpg':
         dpi = integer(opts.get('dpi',150),150,72,300)

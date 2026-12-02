@@ -1,4 +1,3 @@
-
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
@@ -26,11 +25,16 @@ goto check_venv
 set "PYTHON=python"
 
 :check_venv
-if exist ".venv\Scripts\python.exe" goto launch
+if exist ".venv\Scripts\python.exe" goto check_packages
 
 echo [1/2] Creating the local Python environment...
 %PYTHON% -m venv .venv
 if errorlevel 1 goto fail
+
+:check_packages
+echo Checking required packages...
+".venv\Scripts\python.exe" -c "import fitz, fastapi, playwright, win32com" >nul 2>&1
+if not errorlevel 1 goto launch
 
 :install
 echo [2/2] Installing required packages. Internet is needed on first launch.

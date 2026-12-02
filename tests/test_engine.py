@@ -216,3 +216,77 @@ def test_one_pdf_only_api(tmp_path,samples):
                           data={'options':'{"ranges":"1"}'})
             assert r.status_code==400
             assert 'exactly one' in r.json()['error']
+
+
+def test_conversion_prefers_libreoffice(tmp_path, monkeypatch):
+    import conversion
+    src = tmp_path / 'document.docx'
+    src.write_bytes(b'test')
+    output = tmp_path / 'document.pdf'
+    called = []
+    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: '/fake/soffice')
+    def fake_lo(src, dest, temp, executable):
+        called.append('libreoffice')
+        dest.write_bytes(b'%PDF-1.7')
+    monkeypatch.setattr(conversion, '_libreoffice_pdf', fake_lo)
+    monkeypatch.setattr(conversion, '_microsoft_pdf', lambda *args: called.append('office'))
+    assert conversion.convert_to_pdf(src, output, tmp_path, 'word-pdf') == 'LibreOffice'
+    assert called == ['libreoffice']
+
+
+@pytest.mark.parametrize('tool', ['word-pdf', 'powerpoint-pdf', 'excel-pdf'])
+def test_conversion_microsoft_fallback(tmp_path, monkeypatch, tool):
+    import conversion
+    src = tmp_path / {'word-pdf': 'file.docx', 'powerpoint-pdf': 'file.pptx',
+                      'excel-pdf': 'file.xlsx'}[tool]
+    src.write_bytes(b'test')
+    output = tmp_path / 'output.pdf'
+    called = []
+    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: None)
+    def fake_microsoft(source, dest, kind):
+        called.append(kind)
+        dest.write_bytes(b'%PDF-1.7')
+    monkeypatch.setattr(conversion, '_microsoft_pdf', fake_microsoft)
+    assert conversion.convert_to_pdf(src, output, tmp_path, tool) == 'Microsoft Office'
+    assert called == [tool]
+
+
+def test_conversion_falls_back_after_libreoffice_failure(tmp_path, monkeypatch):
+    import conversion
+    src = tmp_path / 'file.docx'
+    src.write_bytes(b'test')
+    output = tmp_path / 'output.pdf'
+    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: '/fake/soffice')
+    def failing_lo(source, dest, temp, command):
+        dest.write_bytes(b'partial')
+        raise conversion.ConversionError('LibreOffice failed')
+    monkeypatch.setattr(conversion, '_libreoffice_pdf', failing_lo)
+    def fake_ms(source, dest, kind):
+        assert not dest.exists()
+        dest.write_bytes(b'%PDF-1.7')
+    monkeypatch.setattr(conversion, '_microsoft_pdf', fake_ms)
+    assert conversion.convert_to_pdf(src, output, tmp_path, 'word-pdf') == 'Microsoft Office'
+
+
+def test_conversion_html_chromium_fallback(tmp_path, monkeypatch):
+    import conversion
+    src = tmp_path / 'file.html'
+    src.write_text('<h1>Local</h1>')
+    output = tmp_path / 'file.pdf'
+    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: None)
+    def fake_chromium(source, dest):
+        dest.write_bytes(b'%PDF-1.7')
+    monkeypatch.setattr(conversion, '_chromium_html_pdf', fake_chromium)
+    assert conversion.convert_to_pdf(src, output, tmp_path, 'html-pdf') == 'Chromium'
+
+
+def test_conversion_both_engines_fail(tmp_path, monkeypatch):
+    import conversion
+    src = tmp_path / 'file.docx'
+    src.write_bytes(b'test')
+    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: None)
+    def failing_ms(*args):
+        raise conversion.ConversionError('Office not available')
+    monkeypatch.setattr(conversion, '_microsoft_pdf', failing_ms)
+    with pytest.raises(conversion.ConversionError, match='Office not available'):
+        conversion.convert_to_pdf(src, tmp_path / 'out.pdf', tmp_path, 'word-pdf')
