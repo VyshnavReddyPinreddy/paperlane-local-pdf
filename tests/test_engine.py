@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-import fitz
+import pymupdf as fitz
 import pytest
 from PIL import Image,ImageDraw
 from engine import process, ToolError,ALL_TOOLS
@@ -34,7 +34,7 @@ def call(tmp_path,tool,files,opts=None):
 
 
 def test_all_tools_present():
-    assert len(ALL_TOOLS)==19
+    assert len(ALL_TOOLS)==18
 
 
 def test_merge(tmp_path,samples):
@@ -107,12 +107,6 @@ def test_watermark(tmp_path,samples):
     with fitz.open(out) as d:assert 'SECRET' in d[0].get_text()
 
 
-def test_crop(tmp_path,samples):
-    out=call(tmp_path,'crop',[samples[0]],{'left':10,'top':10,'right':10,'bottom':10})
-    with fitz.open(out) as d:
-        assert d[0].rect.width<400 and d[0].rect.height<500
-
-
 def test_protect_unlock(tmp_path,samples):
     locked=call(tmp_path,'protect',[samples[0]],{'user_password':'hello123','owner_password':'owner456'})
     d=fitz.open(locked)
@@ -139,7 +133,7 @@ def test_local_http_api(tmp_path,samples):
     from fastapi.testclient import TestClient
     from app import app
     with TestClient(app,base_url='http://127.0.0.1:8765') as client:
-        assert client.get('/api/health').json()['tools']==19
+        assert client.get('/api/health').json()['tools']==18
         forbidden=client.post('/api/run/merge')
         assert forbidden.status_code==403
         pdf=samples[0]
@@ -290,3 +284,30 @@ def test_conversion_both_engines_fail(tmp_path, monkeypatch):
     monkeypatch.setattr(conversion, '_microsoft_pdf', failing_ms)
     with pytest.raises(conversion.ConversionError, match='Office not available'):
         conversion.convert_to_pdf(src, tmp_path / 'out.pdf', tmp_path, 'word-pdf')
+
+
+def test_rotate_individual_directions(tmp_path,samples):
+    out=call(tmp_path,'rotate',[samples[0]],{'page_rotations':[90,270,0,180]})
+    with fitz.open(out) as doc:
+        assert [p.rotation for p in doc] == [90,270,0,180]
+
+
+def test_rotate_rejects_invalid_per_page(tmp_path,samples):
+    with pytest.raises(ToolError):
+        call(tmp_path,'rotate',[samples[0]],{'page_rotations':[90,0]})
+    with pytest.raises(ToolError):
+        call(tmp_path,'rotate',[samples[0]],{'page_rotations':[90,0,0,45]})
+
+
+def test_crop_removed():
+    assert 'crop' not in ALL_TOOLS
+
+
+def test_progress_callback(tmp_path,samples):
+    events=[]
+    destination=tmp_path/'progress_job'
+    destination.mkdir()
+    result,_=process('rotate',[samples[0]],['source.pdf'],{'page_rotations':[90,0,270,0]},destination,lambda p,m:events.append((p,m)))
+    assert result.is_file()
+    assert events and events[-1][0]==99
+    assert all(0<=p<=99 for p,_ in events)

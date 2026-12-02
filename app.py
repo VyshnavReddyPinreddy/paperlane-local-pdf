@@ -6,6 +6,7 @@ import base64
 import io
 import json
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -14,7 +15,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -32,6 +33,7 @@ app.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
 # Download jobs exist in the OS temp directory only until shutdown or one hour.
 _jobs: dict[str,tuple[Path,Path,str,float]] = {}
 _lock = threading.Lock()
+_progress: dict[str,dict] = {}
 TTL = 3600
 
 
@@ -84,7 +86,7 @@ async def health():
     cleanup_jobs()
     soffice = find_libreoffice()
     return {'ok':True,'offline':True,'office':bool(soffice),
-            'version':'1.3.0','engine':f'PyMuPDF {fitz.VersionBind}',
+            'version':'1.4.0','engine':f'PyMuPDF {fitz.VersionBind}',
             'tools':len(ALL_TOOLS)}
 
 
@@ -128,6 +130,14 @@ async def run_tool(tool: str, request: Request):
     if tool not in ALL_TOOLS:
         raise HTTPException(status_code=404,detail='Unknown tool.')
     temp=Path(tempfile.mkdtemp(prefix='paperlane_'))
+    progress_id=request.headers.get('X-Paperlane-Job', '')
+    if not re.fullmatch(r'[a-f0-9]{32}',progress_id):
+        progress_id=''
+    def progress(pct, message):
+        if progress_id:
+            with _lock:
+                _progress[progress_id]={'percent':int(pct),'message':message,'updated':time.time()}
+    progress(1,'Receiving local files')
     try:
         form,uploads=await uploaded_parts(request)
         if not uploads:
@@ -140,21 +150,37 @@ async def run_tool(tool: str, request: Request):
         if not isinstance(opts,dict):
             raise ToolError('Invalid processing options.')
         paths,names=await store_files(uploads,temp)
-        output,filename=await run_in_threadpool(process,tool,paths,names,opts,temp)
+        progress(5,'Files received; starting processing')
+        output,filename=await run_in_threadpool(process,tool,paths,names,opts,temp,progress)
         token=secrets.token_urlsafe(24)
         with _lock:
             _jobs[token]=(output,temp,filename,time.time())
+        progress(100,'Ready to download')
         cleanup_jobs()
         return {'ok':True,'filename':filename,'download_url':f'/api/download/{token}',
                 'bytes':output.stat().st_size}
     except ToolError as ex:
+        progress(0,'Processing failed')
         shutil.rmtree(temp,ignore_errors=True)
         return JSONResponse({'error':str(ex)},status_code=400)
     except Exception as ex:
+        progress(0,'Processing failed')
         shutil.rmtree(temp,ignore_errors=True)
         import traceback
         traceback.print_exc()
         return JSONResponse({'error':f'Processing failed: {ex}'},status_code=500)
+
+
+@app.get('/api/progress/{job_id}')
+async def job_progress(job_id: str):
+    if not re.fullmatch(r'[a-f0-9]{32}',job_id):
+        raise HTTPException(status_code=404,detail='Invalid job.')
+    with _lock:
+        old=[key for key,value in _progress.items() if time.time()-value['updated']>TTL]
+        for key in old:
+            _progress.pop(key,None)
+        status=_progress.get(job_id)
+    return {'percent':status['percent'],'message':status['message']} if status else {'percent':0,'message':'Preparing upload'}
 
 
 @app.get('/api/download/{token}')

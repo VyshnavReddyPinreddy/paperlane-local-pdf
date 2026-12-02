@@ -13,12 +13,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-import fitz
+import pymupdf as fitz
 from PIL import Image, ImageEnhance, ImageOps
 
 PDF_TOOLS = {
     'merge', 'split', 'remove', 'extract', 'organize', 'compress',
-    'pdf-jpg', 'rotate', 'page-numbers', 'watermark', 'crop', 'unlock', 'protect',
+    'pdf-jpg', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
 }
 IMAGE_TOOLS = {'jpg-pdf', 'scan-pdf'}
 OFFICE_TOOLS = {'word-pdf': {'.doc', '.docx', '.odt', '.rtf'},
@@ -225,7 +225,7 @@ def compress_pdf(doc: fitz.Document, level: str):
                 continue
 
 
-def tool_single(tool: str, src: Path, dest_dir: Path, opts: dict, base: str) -> list[Path]:
+def tool_single(tool: str, src: Path, dest_dir: Path, opts: dict, base: str, progress=None) -> list[Path]:
     """Process one PDF; outputs are returned as actual file paths."""
     password = str(opts.get('password', ''))
     doc = get_pdf(src, password)
@@ -248,6 +248,7 @@ def tool_single(tool: str, src: Path, dest_dir: Path, opts: dict, base: str) -> 
             target = dest_dir / f'{base}_part_{j:03d}.pdf'
             save_pdf(part,target)
             output.append(target)
+            if progress: progress(10+75*j/len(groups),f'Split {j} of {len(groups)} parts')
         doc.close()
         return output
     if tool == 'remove':
@@ -298,22 +299,36 @@ def tool_single(tool: str, src: Path, dest_dir: Path, opts: dict, base: str) -> 
     elif tool == 'compress':
         compress_pdf(doc, str(opts.get('level','balanced')))
     elif tool == 'rotate':
-        scope = str(opts.get('scope','all'))
-        if scope == 'ranges':
-            selected = set(flat_unique(parse_groups(str(opts.get('ranges','')), n)))
-        elif scope == 'odd':
-            selected = set(range(0,n,2))
-        elif scope == 'even':
-            selected = set(range(1,n,2))
+        per_page = opts.get('page_rotations')
+        if per_page is not None:
+            if not isinstance(per_page, list) or len(per_page) != n:
+                doc.close()
+                raise ToolError('Page rotations must contain one value for each page.')
+            for i, raw in enumerate(per_page):
+                if isinstance(raw, bool) or not isinstance(raw, int) or raw not in (0,90,180,270):
+                    doc.close()
+                    raise ToolError('Each page rotation must be 0, 90, 180 or 270 degrees.')
+                if raw:
+                    p=doc[i]
+                    p.set_rotation((p.rotation+raw)%360)
+                if progress: progress(10+75*(i+1)/n,f'Rotated {i+1} of {n} pages')
         else:
-            selected = set(range(n))
-        angle = integer(opts.get('angle',90),90,0,270)
-        if angle not in (90,180,270):
-            doc.close()
-            raise ToolError('Rotation must be 90, 180, or 270 degrees.')
-        for i in selected:
-            p = doc[i]
-            p.set_rotation((p.rotation+angle)%360)
+            scope = str(opts.get('scope','all'))
+            if scope == 'ranges':
+                selected = set(flat_unique(parse_groups(str(opts.get('ranges','')), n)))
+            elif scope == 'odd':
+                selected = set(range(0,n,2))
+            elif scope == 'even':
+                selected = set(range(1,n,2))
+            else:
+                selected = set(range(n))
+            angle = integer(opts.get('angle',90),90,0,270)
+            if angle not in (90,180,270):
+                doc.close()
+                raise ToolError('Rotation must be 90, 180, or 270 degrees.')
+            for i in selected:
+                p = doc[i]
+                p.set_rotation((p.rotation+angle)%360)
     elif tool == 'page-numbers':
         pos = str(opts.get('position','bottom-center'))
         size = integer(opts.get('fontsize',11),11,7,36)
@@ -352,15 +367,6 @@ def tool_single(tool: str, src: Path, dest_dir: Path, opts: dict, base: str) -> 
             morph = (point, fitz.Matrix(1,1).prerotate(angle)) if angle else None
             p.insert_text(point,text,fontsize=used_size,fontname='helv',color=(.40,.44,.51),
                           fill_opacity=opacity,overlay=True,morph=morph)
-    elif tool == 'crop':
-        margins = [float_number(opts.get(k,0),0,0,10000)*72/25.4 for k in ('left','top','right','bottom')]
-        l,t,r,b = margins
-        for p in doc:
-            box = p.cropbox
-            if l+r >= box.width-12 or t+b >= box.height-12:
-                doc.close()
-                raise ToolError('Crop margins leave no usable page area. Reduce the margins.')
-            p.set_cropbox(fitz.Rect(box.x0+l,box.y0+t,box.x1-r,box.y1-b))
     elif tool == 'unlock':
         if not src.is_file():
             doc.close()
@@ -429,7 +435,12 @@ def organize_combined(inputs: list[Path], opts: dict, dest: Path):
             doc.close()
 
 
-def process(tool: str, inputs: list[Path], names: list[str], opts: dict, tmp: Path) -> tuple[Path,str]:
+def process(tool: str, inputs: list[Path], names: list[str], opts: dict, tmp: Path, progress=None) -> tuple[Path,str]:
+    """Progress reports completed work units, not elapsed-time guesses."""
+    def report(pct, message):
+        if progress:
+            progress(max(0, min(99, int(pct))), message)
+    report(5, 'Preparing documents')
     if tool not in ALL_TOOLS:
         raise ToolError('Unknown tool.')
     if not inputs:
@@ -440,9 +451,10 @@ def process(tool: str, inputs: list[Path], names: list[str], opts: dict, tmp: Pa
     if tool == 'merge':
         combined = fitz.open()
         try:
-            for src in inputs:
+            for pos,src in enumerate(inputs,1):
                 with get_pdf(src,str(opts.get('password',''))) as doc:
                     combined.insert_pdf(doc, links=True, annots=True, widgets=True)
+                report(10 + 75*pos/len(inputs), f'Merged {pos} of {len(inputs)} PDFs')
             output = outdir/'merged.pdf'
             save_pdf(combined,output)
         except Exception:
@@ -451,11 +463,15 @@ def process(tool: str, inputs: list[Path], names: list[str], opts: dict, tmp: Pa
         results.append(output)
     elif tool == 'organize':
         target = outdir/'organized.pdf'
+        report(20, 'Combining selected pages')
         organize_combined(inputs, opts, target)
+        report(85, 'Pages combined')
         results.append(target)
     elif tool in IMAGE_TOOLS:
         target = outdir/('scanned.pdf' if tool == 'scan-pdf' else 'images.pdf')
+        report(20, 'Rendering images to PDF')
         write_image_pdf(inputs,target,opts,scan=(tool=='scan-pdf'))
+        report(85, 'Images rendered')
         results.append(target)
     elif tool in OFFICE_TOOLS:
         for i,(src,name) in enumerate(zip(inputs,names),1):
@@ -463,10 +479,17 @@ def process(tool: str, inputs: list[Path], names: list[str], opts: dict, tmp: Pa
             target = outdir / f'{stem}.pdf'
             if tool == 'html-pdf':
                 sanitize_html(src)
+            report(10 + 70*(i-1)/len(inputs), f'Converting document {i} of {len(inputs)}')
             office_to_pdf(src,target,tmp,tool)
             results.append(target)
+            report(10 + 70*i/len(inputs), f'Converted document {i} of {len(inputs)}')
     elif tool == 'pdf-jpg':
         dpi = integer(opts.get('dpi',150),150,72,300)
+        total_pages = 0
+        for src in inputs:
+            with get_pdf(src,str(opts.get('password',''))) as count_doc:
+                total_pages += count_doc.page_count
+        done_pages = 0
         for j,(src,name) in enumerate(zip(inputs,names),1):
             base = f'{j:03d}_{clean_stem(name)}' if len(inputs)>1 else clean_stem(name)
             with get_pdf(src,str(opts.get('password',''))) as doc:
@@ -476,21 +499,28 @@ def process(tool: str, inputs: list[Path], names: list[str], opts: dict, tmp: Pa
                         target = outdir/f'{base}_page_{i+1:04d}.jpg'
                         im.save(target,'JPEG',quality=88,optimize=True)
                         results.append(target)
+                    done_pages += 1
+                    report(10 + 75*done_pages/max(total_pages,1), f'Exported page {done_pages} of {total_pages}')
     else:
         for j,(src,name) in enumerate(zip(inputs,names),1):
             base = f'{j:03d}_{clean_stem(name)}' if len(inputs)>1 else clean_stem(name)
             base += {'split':'_split', 'remove':'_pages_removed', 'extract':'_extracted',
                      'organize':'_organized','compress':'_compressed','rotate':'_rotated',
                      'page-numbers':'_numbered','watermark':'_watermarked',
-                     'crop':'_cropped','unlock':'_unlocked','protect':'_protected'}.get(tool,'')
-            results.extend(tool_single(tool,src,outdir,opts,base))
+'unlock':'_unlocked','protect':'_protected'}.get(tool,'')
+            subprogress=report if len(inputs)==1 else None
+            results.extend(tool_single(tool,src,outdir,opts,base,subprogress))
+            report(10 + 75*j/len(inputs), f'Processed file {j} of {len(inputs)}')
+    report(88, 'Preparing download')
     if not results:
         raise ToolError('No output files were produced.')
     force_zip = tool in ('pdf-jpg','split') or (tool=='extract' and bool(opts.get('separate')))
     if len(results)==1 and not force_zip:
+        report(99, 'Output ready')
         return results[0], results[0].name
     archive = tmp/('paperlane_results.zip')
     with zipfile.ZipFile(archive,'w',compression=zipfile.ZIP_STORED,allowZip64=True) as z:
         for item in results:
             z.write(item, arcname=item.name)
+    report(99, 'Archive ready')
     return archive, archive.name

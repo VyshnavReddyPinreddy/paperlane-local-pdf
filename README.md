@@ -1,6 +1,6 @@
 # Paperlane — Local PDF Workspace
 
-A clean, private PDF website that runs **entirely on your computer** through `http://127.0.0.1:8765`. Includes 19 PDF tools from the provided reference, excluding the crossed-out tools. No accounts, external API, telemetry, trial limits, file-count restrictions, or cloud uploads.
+A clean, private PDF website that runs **entirely on your computer** through `http://127.0.0.1:8765`. Includes 18 PDF tools from the provided reference, excluding the crossed-out tools. No accounts, external API, telemetry, trial limits, file-count restrictions, or cloud uploads.
 
 ## Quick start on Windows
 
@@ -10,7 +10,7 @@ A clean, private PDF website that runs **entirely on your computer** through `ht
 4. Your browser opens at `http://127.0.0.1:8765`.
 5. To close the application, close the command prompt window or press **Ctrl+C** in it.
 
-### Local Office and HTML conversion (v1.3)
+### Local Office and HTML conversion (v1.4)
 
 - **Word, PowerPoint, Excel:** Paperlane first tries locally installed LibreOffice. If missing or conversion fails, it uses the matching **installed desktop Microsoft Office application on Windows** through `pywin32` COM. Microsoft 365 web apps do not count as installed desktop applications.
 - **HTML:** Paperlane tries LibreOffice first, then a locally installed Microsoft Edge/Chromium engine through Playwright. Playwright Python is installed by `requirements.txt`; Windows Edge usually needs no separate browser installation. If no Chromium-based engine is found, run `.venv\Scripts\python.exe -m playwright install chromium` once (downloads browser binaries).
@@ -53,7 +53,6 @@ If Python venv support is missing on Ubuntu, install `python3-venv` through your
 - **Scan to PDF:** Combines images/camera photos into PDF. Does **not** communicate directly with a USB flatbed scanner or perform OCR.
 - **Convert Word/PowerPoint/Excel:** Uses LibreOffice first, then installed Microsoft Office on Windows. Fonts and complex layouts can vary between engines.
 - **HTML to PDF:** Uses LibreOffice first, then local Edge/Chromium print-to-PDF. Scripts/iframes and common external references are stripped. Chromium requests to non-local URLs are blocked. For trusted HTML only.
-- **Crop PDF:** Adjusts the visible crop box. It does **not securely redact** content outside the crop area.
 - **Unlock PDF:** Requires the correct document password. This is **not** a password-cracking tool.
 - **Protect PDF:** Uses AES-256 encryption. Use separate opening and owner passwords for meaningful permission restrictions. PDF permissions depend on the viewer respecting them; encryption is the important confidentiality control.
 - **Watermarks/page numbers:** These overlay the existing pages. Existing digital signatures may be invalidated by modifications.
@@ -130,3 +129,13 @@ git push origin main
 ```
 
 These entries are no longer in the latest checkout but remain in historical commits unless history is separately rewritten.
+
+## v1.4 changes
+
+- Removed Crop PDF (18 remaining tools).
+- Replaced the deprecated `import fitz` API with `import pymupdf as fitz` in the application and tests. The alias preserves the existing internal calls.
+- Rotate PDF now supports clockwise and anticlockwise per-page controls, with a bulk mode retained.
+- File selection confirmation appears inside the file drop zone immediately.
+- Processing shows a spinner, upload percentage, and progress milestones from the local processing engine. For some conversions, intermediate percentages cannot be measured reliably, so progress can pause during rendering rather than inventing continuous updates.
+
+Run tests with `python -m pytest tests -v`. Restart the Windows launcher and hard-refresh the page after replacing files.

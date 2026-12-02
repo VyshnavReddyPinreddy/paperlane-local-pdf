@@ -28,3 +28,89 @@
 .page-source{display:block;font-size:9px;color:#8794a5;margin:0 5px 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .preview-footer{min-height:22px}
 @media(max-width:760px){.hero-compact{padding:25px 0 20px}.hero-compact h1{font-size:30px}.hero-trust{gap:7px}}
+
+/* v1.4: immediate file confirmation and measured progress */
+.file-summary{max-width:100%;margin-top:13px;padding:10px 13px;border:1px solid #a6dfc1;background:#effaf3;border-radius:8px;color:#27744c;font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop-zone.has-files{border-color:#92d4b1;background:#f8fdf9}
+.progress-head{display:flex;justify-content:space-between;align-items:center;margin-top:24px;margin-bottom:8px;color:#4e6179;font-size:12px;font-weight:700}
+.progress-head strong{font-size:18px;color:#355fe4}
+.progress-meter{height:10px;border-radius:50px;background:#e9eef8;overflow:hidden}
+.progress-fill{height:100%;width:0;background:#355fe4;border-radius:inherit;transition:width .2s ease}
+.loading-card .progress-footnote{font-size:10px;margin-top:12px;color:#7d8796;line-height:1.5}
+
+/* v1.4.1: Clear page-rotation feedback */
+.page-tile.rotation-edited{border-color:#7799e9;background:#f5f8ff;box-shadow:0 0 0 1px #cbd9ff;}
+.page-tile .rotation-state{border-top:1px solid #e8ebf0;padding:5px 7px;text-align:center;font-size:11px;font-weight:700;color:#67768c;background:#fff;}
+.page-tile.rotation-edited .rotation-state{color:#2457bc;background:#eef3ff;}
+.page-tile .thumb-body{overflow:hidden;}
+.page-tile .thumb-body img{transition:transform .18s ease;}
+.page-tile .tile-actions button{cursor:pointer;min-width:29px;min-height:29px;font-size:19px;}
+.page-tile .tile-actions button:focus-visible{outline:2px solid #355fe4;outline-offset:1px;}
+
+/* PDF page live rotation preview */
+
+.page-tile .thumb-body {
+    position: relative;
+    overflow: hidden;
+}
+
+.page-tile .preview-sheet {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: fit-content;
+    max-width: calc(100% - 4px);
+    height: calc(100% - 4px);
+
+    background: #fff;
+    border: 1px solid #cbd4e0;
+    border-radius: 2px;
+    box-shadow: 0 2px 8px #27374b24;
+
+    transform-origin: center center;
+    transition: transform 0.22s ease;
+}
+
+.page-tile .preview-sheet img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+
+    box-shadow: none;
+    transform: none !important;
+}
+
+/* Small folded corner to make page orientation obvious */
+
+.page-tile .preview-page-corner {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 10px;
+    height: 10px;
+
+    background: linear-gradient(
+        225deg,
+        #eef3fa 49%,
+        #adbcd0 50%,
+        transparent 53%
+    );
+
+    pointer-events: none;
+}
+
+/* Highlight modified pages */
+
+.page-tile.rotation-edited .thumb-body {
+    background: #edf4ff;
+}
+
+.page-tile .tile-actions button:hover {
+    color: #2457bc;
+    background: #e1ebff;
+}
