@@ -614,6 +614,7 @@ function renderPages(){
       ? `<div class="rotation-state" aria-live="polite">${direction}</div>`
       : '';
 
+
     return `
       <div class="page-tile
           ${selectable?'selectable':''}
@@ -626,12 +627,10 @@ function renderPages(){
             aria-label="Remove page ${p.i+1}"`:''}>
 
         <div class="thumb-body">
-          
-        <img class="page-preview-img rotation-${angle}"
-            src="${p.src}"
-            alt="PDF page ${p.i+1} — ${direction}"
-            draggable="false">
-
+          <img class="page-preview-img rotation-${angle}"
+               src="${p.src}"
+               alt="PDF page ${p.i+1} — ${direction}"
+               draggable="false">
         </div>
 
         ${source}
@@ -733,7 +732,13 @@ function main(){
   renderDashboard();
   filterTools();
   setupOrganizerEvents();
-  $('toolSearch').addEventListener('input',filterTools);
+  $('toolSearch').addEventListener('focus',()=>{
+    if(state.tool)goHome();
+  });
+  $('toolSearch').addEventListener('input',()=>{
+    if(state.tool)goHome();
+    filterTools();
+  });
   $('clearSearch').addEventListener('click',()=>{
     $('toolSearch').value='';
     filterTools();
