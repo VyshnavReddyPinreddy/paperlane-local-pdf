@@ -1,0 +1,33 @@
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Temporary PDF processing files
+tmp/
+temp/
+uploads/
+outputs/
+*.log
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
