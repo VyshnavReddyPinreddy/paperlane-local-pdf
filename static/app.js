@@ -1,3 +1,4 @@
+
 'use strict';
 
 const icons = {
@@ -19,7 +20,9 @@ const icons = {
   unlock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/><circle cx="12" cy="16" r="1"/>',
   protect:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>',
 };
+
 const svg = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]||icons.word}</svg>`;
+
 const categories = [
   {name:'Organize PDF', slug:'organize', color:'blue', items:[
     ['merge','Merge PDF','Combine several PDFs into a single file.','merge'],
@@ -46,6 +49,7 @@ const categories = [
     ['unlock','Unlock PDF','Remove a password you know.','unlock'],
     ['protect','Protect PDF','Add AES-256 PDF password protection.','protect']]}
 ];
+
 const tools = Object.fromEntries(categories.flatMap(c=>c.items.map(([id,title,description,icon]) => [id,{id,title,description,icon,category:c.name,color:c.color}])));
 const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','rotate','page-numbers','watermark','unlock','protect']);
 const officeTools = new Set(['word-pdf','powerpoint-pdf','excel-pdf','html-pdf']);
@@ -53,6 +57,7 @@ const imageTools = new Set(['jpg-pdf','scan-pdf']);
 const acceptMap = {'word-pdf':'.doc,.docx,.odt,.rtf','powerpoint-pdf':'.ppt,.pptx,.odp','excel-pdf':'.xls,.xlsx,.ods,.csv','html-pdf':'.html,.htm','jpg-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff','scan-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff'};
 const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
 let state = {tool:null,files:[],pages:[],totalPages:0,nextStart:0,officeAvailable:false,working:false,previewBusy:false,previewGeneration:0,previewComplete:false,pendingFileStart:null,dragIndex:null,latestDownload:null,removed:new Set()};
 
 function renderDashboard(){
@@ -63,6 +68,7 @@ function renderDashboard(){
     document.querySelectorAll('.category-link').forEach(x=>x.classList.toggle('active',x===a));
   }));
 }
+
 function filterTools(){
   const q=$('toolSearch').value.toLowerCase().trim();
   let visible=0;
@@ -81,41 +87,84 @@ function filterTools(){
   $('visibleCount').textContent=visible;
   $('emptySearch').hidden=visible!==0;
 }
+
 function field(label,name,placeholder='',value='',hint='',type='text'){
   return `<div class="setting-group"><label for="s_${name}">${label}</label><input id="s_${name}" name="${name}" type="${type}" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(value)}">${hint?`<span class="setting-hint">${hint}</span>`:''}</div>`;
 }
+
 function number(label,name,value,min,max,hint=''){
   return `<div class="setting-group"><label for="s_${name}">${label}</label><input id="s_${name}" name="${name}" type="number" value="${value}" min="${min}" max="${max}">${hint?`<span class="setting-hint">${hint}</span>`:''}</div>`;
 }
+
 function selection(label,name,options,selected){
   return `<div class="setting-group"><label for="s_${name}">${label}</label><select id="s_${name}" name="${name}">${options.map(([v,n])=>`<option value="${v}" ${selected===v?'selected':''}>${n}</option>`).join('')}</select></div>`;
 }
-function check(label,name,checked){return `<div class="setting-group check-group"><label><input type="checkbox" name="${name}" ${checked?'checked':''}><span>${label}</span></label></div>`;}
-function when(name,val,html){return `<div data-when="${name}:${val}">${html}</div>`;}
+
+function check(label,name,checked){
+  return `<div class="setting-group check-group"><label><input type="checkbox" name="${name}" ${checked?'checked':''}><span>${label}</span></label></div>`;
+}
+
+function when(name,val,html){
+  return `<div data-when="${name}:${val}">${html}</div>`;
+}
+
 function toolOptions(id){
   let s='';
   switch(id){
-    case 'merge': s='<div class="setting-note">Files will merge in the order shown. Use the arrows beside each file to rearrange them.</div>'; break;
-    case 'split': s=selection('Split method','mode',[['every','Every page'],['chunks','Every N pages'],['ranges','Custom page ranges']],'every')+when('mode','chunks',number('Pages per PDF','chunk',2,1,10000000))+when('mode','ranges',field('Page ranges','ranges','1-3, 4-7','', 'Each comma-separated group becomes a separate PDF.')); break;
-    case 'remove': s=field('Pages to remove','ranges','2, 5-7','', 'Click the thumbnails below or enter page numbers, e.g. 1, 3-6. Crossed pages will be deleted.'); break;
-    case 'extract': s=field('Pages to extract','ranges','1-3, 5, 8-10','', 'Leave this blank to extract ALL pages.')+'<button type="button" class="outline-small" id="extractAllBtn">Extract all pages</button>'+check('Save each comma-separated range as its own PDF','separate',false); break;
-    case 'organize': s='<div class="setting-note">Add one or more PDFs. Every page appears below in a single grid. Drag pages between files to reorder, ↻ rotates individual pages and × deletes pages. Save to produce one combined PDF.</div>';break;
-    case 'compress': s=selection('Compression level','level',[['lossless','Lossless — retain original quality'],['balanced','Balanced — optimize embedded images'],['strong','Strong — smaller embedded images']],'balanced')+'<div class="setting-note">Selectable text and vector graphics are preserved. PDFs with little image content may not shrink significantly. Results can occasionally be larger.</div>';break;
-    case 'jpg-pdf': s=selection('Page size','size',[['a4','A4'],['letter','US Letter'],['original','Match image dimensions']],'a4')+number('Margin (points)','margin',16,0,80);break;
-    case 'scan-pdf': s=selection('Page size','size',[['a4','A4'],['letter','US Letter'],['original','Match image dimensions']],'a4')+selection('Image processing','effect',[['color','Keep original colors'],['grayscale','Grayscale'],['document','High contrast grayscale']],'document')+number('Margin (points)','margin',16,0,80)+'<div class="setting-note">Add photos or scanned image files, or use Take photo on a supported device. Physical scanner control is not included.</div>';break;
-    case 'pdf-jpg': s=selection('Export resolution','dpi',[['96','96 DPI — quick preview'],['150','150 DPI — balanced'],['200','200 DPI — higher detail'],['300','300 DPI — print quality']],'150')+'<div class="setting-note">Every page is exported as a JPG. Multiple images are downloaded together as a ZIP.</div>';break;
-    case 'rotate': s=selection('Rotation mode','rotate_mode',[['individual','Rotate pages individually (recommended)'],['bulk','Bulk rotation']],'individual')+when('rotate_mode','bulk',selection('Rotation','angle',[['90','90° clockwise'],['180','180°'],['270','90° counter-clockwise']],'90')+selection('Apply to','scope',[['all','All pages'],['odd','Odd-numbered pages'],['even','Even-numbered pages'],['ranges','Selected pages']],'all')+when('scope','ranges',field('Page numbers','ranges','1, 3-6')));break;
-    case 'page-numbers': s=selection('Position','position',[['bottom-center','Bottom center'],['bottom-left','Bottom left'],['bottom-right','Bottom right'],['top-center','Top center'],['top-left','Top left'],['top-right','Top right']],'bottom-center')+selection('Format','style',[['numeric','1, 2, 3…'],['full','Page 1 of 10']],'numeric')+number('Start numbering at','start',1,0,100000000)+number('Font size','fontsize',11,7,36);break;
-    case 'watermark': s=field('Watermark text','text','CONFIDENTIAL','CONFIDENTIAL')+selection('Angle','angle',[['-45','Diagonal /'],['0','Horizontal'],['45','Diagonal \\'] ],'-45')+number('Font size','fontsize',48,9,140)+selection('Opacity','opacity',[['0.10','Very light (10%)'],['0.20','Light (20%)'],['0.35','Medium (35%)'],['0.55','Strong (55%)'],['0.80','Dark (80%)']],'0.20');break;
-    case 'unlock': s=field('Current PDF password','password','Enter your known password','','Only PDFs you are authorized to open can be unlocked.','password');break;
-    case 'protect': s=field('New PDF opening password','user_password','Required','','Used to open the protected PDF.','password')+field('Owner password','owner_password','Recommended: different from opening password','','Keep this password to manage permissions later. If blank, the opening password is also used.','password')+check('Allow printing','allow_print',true)+check('Allow copying content','allow_copy',false)+check('Allow editing','allow_edit',false);break;
-    default: if(officeTools.has(id)){s='<div class="setting-note">Conversion uses LibreOffice installed on your own computer. Your document will not be sent to an online conversion API.</div>';}break;
+    case 'merge':
+      s='<div class="setting-note">Files will merge in the order shown. Use the arrows beside each file to rearrange them.</div>';
+      break;
+    case 'split':
+      s=selection('Split method','mode',[['every','Every page'],['chunks','Every N pages'],['ranges','Custom page ranges']],'every')+when('mode','chunks',number('Pages per PDF','chunk',2,1,10000000))+when('mode','ranges',field('Page ranges','ranges','1-3, 4-7','', 'Each comma-separated group becomes a separate PDF.'));
+      break;
+    case 'remove':
+      s=field('Pages to remove','ranges','2, 5-7','', 'Click the thumbnails below or enter page numbers, e.g. 1, 3-6. Crossed pages will be deleted.');
+      break;
+    case 'extract':
+      s=field('Pages to extract','ranges','1-3, 5, 8-10','', 'Leave this blank to extract ALL pages.')+'<button type="button" class="outline-small" id="extractAllBtn">Extract all pages</button>'+check('Save each comma-separated range as its own PDF','separate',false);
+      break;
+    case 'organize':
+      s='<div class="setting-note">Add one or more PDFs. Every page appears below in a single grid. Drag pages between files to reorder, ↻ rotates individual pages and × deletes pages. Save to produce one combined PDF.</div>';
+      break;
+    case 'compress':
+      s=selection('Compression level','level',[['lossless','Lossless — retain original quality'],['balanced','Balanced — optimize embedded images'],['strong','Strong — smaller embedded images']],'balanced')+'<div class="setting-note">Selectable text and vector graphics are preserved. PDFs with little image content may not shrink significantly. Results can occasionally be larger.</div>';
+      break;
+    case 'jpg-pdf':
+      s=selection('Page size','size',[['a4','A4'],['letter','US Letter'],['original','Match image dimensions']],'a4')+number('Margin (points)','margin',16,0,80);
+      break;
+    case 'scan-pdf':
+      s=selection('Page size','size',[['a4','A4'],['letter','US Letter'],['original','Match image dimensions']],'a4')+selection('Image processing','effect',[['color','Keep original colors'],['grayscale','Grayscale'],['document','High contrast grayscale']],'document')+number('Margin (points)','margin',16,0,80)+'<div class="setting-note">Add photos or scanned image files, or use Take photo on a supported device. Physical scanner control is not included.</div>';
+      break;
+    case 'pdf-jpg':
+      s=selection('Export resolution','dpi',[['96','96 DPI — quick preview'],['150','150 DPI — balanced'],['200','200 DPI — higher detail'],['300','300 DPI — print quality']],'150')+'<div class="setting-note">Every page is exported as a JPG. Multiple images are downloaded together as a ZIP.</div>';
+      break;
+    case 'rotate':
+      s=selection('Rotation mode','rotate_mode',[['individual','Rotate pages individually (recommended)'],['bulk','Bulk rotation']],'individual')+when('rotate_mode','bulk',selection('Rotation','angle',[['90','90° clockwise'],['180','180°'],['270','90° counter-clockwise']],'90')+selection('Apply to','scope',[['all','All pages'],['odd','Odd-numbered pages'],['even','Even-numbered pages'],['ranges','Selected pages']],'all')+when('scope','ranges',field('Page numbers','ranges','1, 3-6')));
+      break;
+    case 'page-numbers':
+      s=selection('Position','position',[['bottom-center','Bottom center'],['bottom-left','Bottom left'],['bottom-right','Bottom right'],['top-center','Top center'],['top-left','Top left'],['top-right','Top right']],'bottom-center')+selection('Format','style',[['numeric','1, 2, 3…'],['full','Page 1 of 10']],'numeric')+number('Start numbering at','start',1,0,100000000)+number('Font size','fontsize',11,7,36);
+      break;
+    case 'watermark':
+      s=field('Watermark text','text','CONFIDENTIAL','CONFIDENTIAL')+selection('Angle','angle',[['-45','Diagonal /'],['0','Horizontal'],['45','Diagonal \\'] ],'-45')+number('Font size','fontsize',48,9,140)+selection('Opacity','opacity',[['0.10','Very light (10%)'],['0.20','Light (20%)'],['0.35','Medium (35%)'],['0.55','Strong (55%)'],['0.80','Dark (80%)']],'0.20');
+      break;
+    case 'unlock':
+      s=field('Current PDF password','password','Enter your known password','','Only PDFs you are authorized to open can be unlocked.','password');
+      break;
+    case 'protect':
+      s=field('New PDF opening password','user_password','Required','','Used to open the protected PDF.','password')+field('Owner password','owner_password','Recommended: different from opening password','','Keep this password to manage permissions later. If blank, the opening password is also used.','password')+check('Allow printing','allow_print',true)+check('Allow copying content','allow_copy',false)+check('Allow editing','allow_edit',false);
+      break;
+    default:
+      if(officeTools.has(id)){
+        s='<div class="setting-note">Conversion uses LibreOffice installed on your own computer. Your document will not be sent to an online conversion API.</div>';
+      }
+      break;
   }
   if(pdfTools.has(id) && id!=='unlock'){
     s+='<hr class="setting-divider">'+field('Source PDF password (if needed)','password','Leave empty unless protected','','For password-protected input PDFs. Use the same password for all selected files.','password');
   }
   return s;
 }
+
 function applyVisibility(){
   const form=$('settingsForm');
   form.querySelectorAll('[data-when]').forEach(node=>{
@@ -123,21 +172,28 @@ function applyVisibility(){
     node.hidden=(form.elements[name]?.value !== val);
   });
 }
+
 const singleFileTools = new Set(['split','remove','extract','rotate']);
 const previewTools = new Set(['organize','remove','extract','rotate']);
+
 function openTool(id){
-  const t=tools[id];if(!t)return;
+  const t=tools[id];
+  if(!t)return;
   state.previewGeneration++;
   state={...state,tool:id,files:[],pages:[],totalPages:0,nextStart:0,previewBusy:false,previewComplete:false,removed:new Set(),dragIndex:null,latestDownload:null};
-  $('dashboard').hidden=true;$('workspace').hidden=false;
+  $('dashboard').hidden=true;
+  $('workspace').hidden=false;
   $('workspaceCategory').textContent=t.category.toUpperCase();
-  $('workspaceTitle').textContent=t.title;$('workspaceDesc').textContent=t.description;
-  $('workspaceIcon').className=`active-icon ${t.color}`;$('workspaceIcon').innerHTML=svg(t.icon);
+  $('workspaceTitle').textContent=t.title;
+  $('workspaceDesc').textContent=t.description;
+  $('workspaceIcon').className=`active-icon ${t.color}`;
+  $('workspaceIcon').innerHTML=svg(t.icon);
   $('settingsForm').innerHTML=toolOptions(id);
   $('settingsForm').addEventListener('change',applyVisibility);
   applyVisibility();
   const accept=acceptMap[id]||'.pdf';
-  $('fileInput').accept=accept;$('folderInput').accept=accept;
+  $('fileInput').accept=accept;
+  $('folderInput').accept=accept;
   $('fileInput').multiple=!singleFileTools.has(id);
   $('acceptHint').textContent=singleFileTools.has(id)?'Choose exactly one PDF':imageTools.has(id)?'JPG, PNG, WebP, TIFF or BMP images':officeTools.has(id)?accept.replaceAll('.', '').toUpperCase().replaceAll(',',', '):'PDF files';
   $('cameraBtn').hidden=id!=='scan-pdf';
@@ -149,17 +205,29 @@ function openTool(id){
   $('restorePages').textContent=id==='remove'?'Clear selection':'Reset page changes';
   $('runLabel').textContent=id==='merge'?'Merge PDFs':id==='organize'?'Save organized PDF':id==='pdf-jpg'?'Convert to JPG':id==='remove'?'Remove selected pages':id==='extract'?'Extract pages':'Process files';
   $('officeNote').textContent=officeTools.has(id)?(state.officeAvailable?'LibreOffice available; local Office or browser fallback is also supported.':'Local Microsoft Office or Edge/Chromium can be used as a fallback.'):'Output saved through your browser.';
-  $('alertBox').hidden=true;$('successBox').hidden=true;
+  $('alertBox').hidden=true;
+  $('successBox').hidden=true;
   if(id==='extract')$('extractAllBtn').addEventListener('click',()=>{$('settingsForm').elements.ranges.value='';});
-  renderFiles();window.scrollTo({top:0,behavior:'instant'});
+  renderFiles();
+  window.scrollTo({top:0,behavior:'instant'});
 }
-function goHome(){state.previewGeneration++;state.tool=null;location.hash='tools';$('workspace').hidden=true;$('dashboard').hidden=false;window.scrollTo({top:0,behavior:'instant'});}
+
+function goHome(){
+  state.previewGeneration++;
+  state.tool=null;
+  location.hash='tools';
+  $('workspace').hidden=true;
+  $('dashboard').hidden=false;
+  window.scrollTo({top:0,behavior:'instant'});
+}
+
 function allowed(file){
   const ext='.'+(file.name.split('.').pop()||'').toLowerCase();
   const acceptable=imageTools.has(state.tool)?['.jpg','.jpeg','.png','.webp','.bmp','.tif','.tiff']:
     officeTools.has(state.tool)?acceptMap[state.tool].split(','):['.pdf'];
   return acceptable.includes(ext);
 }
+
 function addFiles(list){
   if(!state.tool||state.working)return;
   const all=Array.from(list).filter(f=>f instanceof File);
@@ -176,12 +244,22 @@ function addFiles(list){
   }else if(state.tool==='organize'){
     const from=state.files.length;
     state.files.push(...good);
-    if(good.length){if(state.previewBusy)state.pendingFileStart=state.pendingFileStart===null?from:Math.min(state.pendingFileStart,from);else loadPreview(from);}
+    if(good.length){
+      if(state.previewBusy)state.pendingFileStart=state.pendingFileStart===null?from:Math.min(state.pendingFileStart,from);
+      else loadPreview(from);
+    }
   }else state.files.push(...good);
-  $('successBox').hidden=true;renderFiles();
+  $('successBox').hidden=true;
+  renderFiles();
 }
 
-function formatSize(bytes){if(!bytes)return'0 B';const units=['B','KB','MB','GB','TB'];const i=Math.min(Math.floor(Math.log(bytes)/Math.log(1024)),4);return (bytes/(1024**i)).toFixed(i===0?0:1)+' '+units[i];}
+function formatSize(bytes){
+  if(!bytes)return'0 B';
+  const units=['B','KB','MB','GB','TB'];
+  const i=Math.min(Math.floor(Math.log(bytes)/Math.log(1024)),4);
+  return (bytes/(1024**i)).toFixed(i===0?0:1)+' '+units[i];
+}
+
 function renderFiles(){
   const first=state.files[0];
   const summary=$('fileSummary');
@@ -196,15 +274,19 @@ function renderFiles(){
     return `<div class="file-entry"><div class="entry-icon ${kind}">${escapeHtml(ext)}</div><div class="entry-info"><b title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</b><span>${formatSize(f.size)} · File ${i+1}</span></div><div class="entry-controls">${state.files.length>1&&state.tool!=='organize'?`<button type="button" class="icon-button" data-file="up:${i}" aria-label="Move file up" ${i===0?'disabled':''}>↑</button><button type="button" class="icon-button" data-file="down:${i}" aria-label="Move file down" ${i===state.files.length-1?'disabled':''}>↓</button>`:''}<button type="button" class="icon-button remove" data-file="remove:${i}" aria-label="Remove file" title="Remove">×</button></div></div>`;
   }).join(''):'<div class="empty-files">Your files will appear here, in the order you selected them.</div>';
   document.querySelectorAll('[data-file]').forEach(b=>b.addEventListener('click',()=>{
-    const [act,idx]=b.dataset.file.split(':');const i=+idx;
+    const [act,idx]=b.dataset.file.split(':');
+    const i=+idx;
     if(state.previewBusy)return showError('Please let the page previews finish loading before changing the file list.');
     if(act==='remove'){
       state.files.splice(i,1);
       if(state.tool==='organize'){
         state.pages=state.pages.filter(p=>p.file!==i).map(p=>({...p,file:p.file>i?p.file-1:p.file}));
-        state.totalPages=state.pages.length;state.nextStart=state.pages.length;
+        state.totalPages=state.pages.length;
+        state.nextStart=state.pages.length;
         renderPages();
-      } else if(previewTools.has(state.tool)){resetOrganizer();}
+      }else if(previewTools.has(state.tool)){
+        resetOrganizer();
+      }
     }
     if(act==='up'&&i>0)[state.files[i-1],state.files[i]]=[state.files[i],state.files[i-1]];
     if(act==='down'&&i<state.files.length-1)[state.files[i+1],state.files[i]]=[state.files[i],state.files[i+1]];
@@ -212,19 +294,30 @@ function renderFiles(){
   }));
   $('runButton').disabled=state.working||!state.files.length||(previewTools.has(state.tool)&&(!state.previewComplete||state.previewBusy));
 }
-function showError(message){$('alertBox').textContent=message;$('alertBox').hidden=false;$('successBox').hidden=true;}
+
+function showError(message){
+  $('alertBox').textContent=message;
+  $('alertBox').hidden=false;
+  $('successBox').hidden=true;
+}
+
 function options(){
   const data={};
-  for(const el of $('settingsForm').elements){if(!el.name)continue;data[el.name]=el.type==='checkbox'?el.checked:el.value;}
+  for(const el of $('settingsForm').elements){
+    if(!el.name)continue;
+    data[el.name]=el.type==='checkbox'?el.checked:el.value;
+  }
   return data;
 }
-function setProgress(percent, message){
+
+function setProgress(percent,message){
   const p=Math.max(0,Math.min(100,Math.floor(percent)));
   $('progressPercent').textContent=`${p}%`;
   $('progressFill').style.width=`${p}%`;
   $('progressMeter').setAttribute('aria-valuenow',String(p));
   if(message)$('loadingSubtitle').textContent=message;
 }
+
 function toggleLoading(show,title,subtitle){
   state.working=show;
   $('loadingOverlay').hidden=!show;
@@ -233,47 +326,80 @@ function toggleLoading(show,title,subtitle){
   if(show)setProgress(0,'Preparing files…');
   renderFiles();
 }
+
 function sendJob(tool,data,jobId,onUpload){
   return new Promise((resolve,reject)=>{
     const xhr=new XMLHttpRequest();
     xhr.open('POST',`/api/run/${tool}`);
     xhr.setRequestHeader('X-Paperlane-Local','1');
     xhr.setRequestHeader('X-Paperlane-Job',jobId);
-    xhr.upload.onprogress=e=>{if(e.lengthComputable)onUpload(e.loaded/e.total);};
+    xhr.upload.onprogress=e=>{
+      if(e.lengthComputable)onUpload(e.loaded/e.total);
+    };
     xhr.upload.onload=()=>onUpload(1);
     xhr.onload=()=>{
-      let result={};try{result=JSON.parse(xhr.responseText);}catch{}
-      if(xhr.status<200||xhr.status>=300||!result.ok)reject(new Error(result.error||`Processing failed (HTTP ${xhr.status}).`));
-      else resolve(result);
+      let result={};
+      try{result=JSON.parse(xhr.responseText);}catch{}
+      if(xhr.status<200||xhr.status>=300||!result.ok){
+        reject(new Error(result.error||`Processing failed (HTTP ${xhr.status}).`));
+      }else resolve(result);
     };
     xhr.onerror=()=>reject(new Error('Could not connect to the local Paperlane server.'));
     xhr.send(data);
   });
 }
+
 async function run(){
   if(!state.tool||!state.files.length||state.working)return;
-  if(singleFileTools.has(state.tool)&&state.files.length!==1){showError('Choose exactly one PDF.');return;}
-  if(state.tool==='merge'&&state.files.length<2){showError('Choose at least two PDFs to merge.');return;}
+  if(singleFileTools.has(state.tool)&&state.files.length!==1){
+    showError('Choose exactly one PDF.');
+    return;
+  }
+  if(state.tool==='merge'&&state.files.length<2){
+    showError('Choose at least two PDFs to merge.');
+    return;
+  }
   const data=new FormData();
   for(const file of state.files)data.append('files',file,file.name);
   const opts=options();
   if(state.tool==='organize'){
-    if(state.previewBusy||!state.previewComplete){showError('Wait until all page previews have finished loading.');return;}
+    if(state.previewBusy||!state.previewComplete){
+      showError('Wait until all page previews have finished loading.');
+      return;
+    }
     opts.pages=state.pages.map(p=>({file:p.file,i:p.i,rot:p.rot}));
-    if(!opts.pages.length){showError('Keep at least one page in the document.');return;}
+    if(!opts.pages.length){
+      showError('Keep at least one page in the document.');
+      return;
+    }
   }
   if(state.tool==='rotate'&&opts.rotate_mode==='individual'){
-    if(state.previewBusy||!state.previewComplete){showError('Wait until all page previews have finished loading.');return;}
-    if(state.files.length!==1){showError('Individual rotation accepts one PDF at a time.');return;}
+    if(state.previewBusy||!state.previewComplete){
+      showError('Wait until all page previews have finished loading.');
+      return;
+    }
+    if(state.files.length!==1){
+      showError('Individual rotation accepts one PDF at a time.');
+      return;
+    }
     opts.page_rotations=state.pages.map(p=>p.rot);
   }
   if(state.tool==='remove'){
-    if(!String(opts.ranges||'').trim()){showError('Select at least one page to remove.');return;}
-    try{parsePageNumbers(opts.ranges,state.totalPages||Infinity);}catch(ex){showError(ex.message);return;}
+    if(!String(opts.ranges||'').trim()){
+      showError('Select at least one page to remove.');
+      return;
+    }
+    try{
+      parsePageNumbers(opts.ranges,state.totalPages||Infinity);
+    }catch(ex){
+      showError(ex.message);
+      return;
+    }
   }
   data.append('options',JSON.stringify(opts));
   toggleLoading(true,`Working on ${state.files.length} file${state.files.length===1?'':'s'}…`);
-  $('alertBox').hidden=true;$('successBox').hidden=true;
+  $('alertBox').hidden=true;
+  $('successBox').hidden=true;
   const bytes=crypto.getRandomValues(new Uint8Array(16));
   const jobId=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   let uploadComplete=false;
@@ -284,75 +410,128 @@ async function run(){
       const r=await fetch(`/api/progress/${jobId}`,{cache:'no-store'});
       if(!r.ok)return;
       const status=await r.json();
-      // Progress from actual backend milestones; never advance without a report.
       const next=Math.max(shown,status.percent||0);
-      if(next>shown){shown=next;setProgress(shown,status.message);}
+      if(next>shown){
+        shown=next;
+        setProgress(shown,status.message);
+      }
     }catch{}
   },400);
   try{
     const result=await sendJob(state.tool,data,jobId,ratio=>{
-      if(ratio<1){shown=Math.max(shown,Math.round(ratio*4));setProgress(shown,'Uploading to the local processing engine…');}
-      else{uploadComplete=true;shown=Math.max(shown,5);setProgress(shown,'Files received locally; processing…');}
+      if(ratio<1){
+        shown=Math.max(shown,Math.round(ratio*4));
+        setProgress(shown,'Uploading to the local processing engine…');
+      }else{
+        uploadComplete=true;
+        shown=Math.max(shown,5);
+        setProgress(shown,'Files received locally; processing…');
+      }
     });
     setProgress(100,'File ready for download');
     state.latestDownload=result.download_url;
-    const a=document.createElement('a');a.href=result.download_url;a.download=result.filename;document.body.append(a);a.click();a.remove();
+    const a=document.createElement('a');
+    a.href=result.download_url;
+    a.download=result.filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
     $('successBox').hidden=false;
     $('successBox').innerHTML=`Done. <strong>${escapeHtml(result.filename)}</strong> (${formatSize(result.bytes)}) is ready. <a id="againDownload" href="${escapeHtml(result.download_url)}">Download again</a>.`;
-  }catch(err){showError(err.message||'Unexpected local processing error.');}
-  finally{clearInterval(poll);toggleLoading(false);}
+  }catch(err){
+    showError(err.message||'Unexpected local processing error.');
+  }finally{
+    clearInterval(poll);
+    toggleLoading(false);
+  }
 }
+
 function parsePageNumbers(text,n){
   const result=new Set();
   for(const segment of text.split(',')){
-    const part=segment.trim();if(!part)throw new Error('Invalid empty page range.');
+    const part=segment.trim();
+    if(!part)throw new Error('Invalid empty page range.');
     const m=part.match(/^(\d+)\s*(?:-\s*(\d+))?$/);
     if(!m)throw new Error(`Invalid page range: ${part}`);
-    const a=Number(m[1]),b=Number(m[2]||m[1]);
+    const a=Number(m[1]);
+    const b=Number(m[2]||m[1]);
     if(a<1||b<a||b>n)throw new Error(`Page range ${part} must be between 1 and ${n}.`);
     for(let i=a;i<=b;i++)result.add(i-1);
   }
   return result;
 }
+
 function selectedRanges(indices){
-  const sorted=[...indices].sort((a,b)=>a-b).map(x=>x+1);if(!sorted.length)return '';
-  const ranges=[];let a=sorted[0],b=a;
+  const sorted=[...indices].sort((a,b)=>a-b).map(x=>x+1);
+  if(!sorted.length)return '';
+  const ranges=[];
+  let a=sorted[0],b=a;
   for(const value of sorted.slice(1)){
     if(value===b+1)b=value;
-    else{ranges.push(a===b?`${a}`:`${a}-${b}`);a=b=value;}
+    else{
+      ranges.push(a===b?`${a}`:`${a}-${b}`);
+      a=b=value;
+    }
   }
   ranges.push(a===b?`${a}`:`${a}-${b}`);
   return ranges.join(', ');
 }
+
 function syncRemoveFromField(){
   if(state.tool!=='remove')return;
   const input=$('settingsForm').elements.ranges;
   try{
     const value=input.value.trim();
     state.removed=value?parsePageNumbers(value,state.totalPages||Infinity):new Set();
-    input.setCustomValidity('');$('alertBox').hidden=true;
-  }catch(err){input.setCustomValidity(err.message);return;}
+    input.setCustomValidity('');
+    $('alertBox').hidden=true;
+  }catch(err){
+    input.setCustomValidity(err.message);
+    return;
+  }
   renderPages();
 }
+
 function resetOrganizer(){
-  state.previewGeneration++;state.pages=[];state.totalPages=0;state.nextStart=0;state.previewBusy=false;state.previewComplete=false;state.pendingFileStart=null;
-  $('thumbGrid').innerHTML='';$('pageCount').textContent='';$('loadedPages').textContent='';renderPageFooter();
+  state.previewGeneration++;
+  state.pages=[];
+  state.totalPages=0;
+  state.nextStart=0;
+  state.previewBusy=false;
+  state.previewComplete=false;
+  state.pendingFileStart=null;
+  $('thumbGrid').innerHTML='';
+  $('pageCount').textContent='';
+  $('loadedPages').textContent='';
+  renderPageFooter();
 }
+
 async function loadPreview(fromFile=0){
   if(!previewTools.has(state.tool)||!state.files.length||state.previewBusy)return;
   const gen=++state.previewGeneration;
   const files=state.files.slice();
   const mode=state.tool;
-  state.previewBusy=true;state.previewComplete=false;renderFiles();
+  state.previewBusy=true;
+  state.previewComplete=false;
+  renderFiles();
   try{
     for(let f=fromFile;f<files.length;f++){
       let start=0,total=Infinity;
       while(start<total){
         if(gen!==state.previewGeneration||mode!==state.tool)return;
         $('loadedPages').textContent=`Loading ${escapeHtml(files[f].name)} — ${start} pages…`;
-        const form=new FormData();form.append('files',files[f],files[f].name);form.append('start',String(start));form.append('count','36');form.append('password',options().password||'');
-        const res=await fetch('/api/inspect',{method:'POST',headers:{'X-Paperlane-Local':'1'},body:form});
-        const data=await res.json();if(!res.ok||!data.ok)throw new Error(data.error||'Could not preview PDF pages.');
+        const form=new FormData();
+        form.append('files',files[f],files[f].name);
+        form.append('start',String(start));
+        form.append('count','36');
+        form.append('password',options().password||'');
+        const res=await fetch('/api/inspect',{
+          method:'POST',
+          headers:{'X-Paperlane-Local':'1'},
+          body:form
+        });
+        const data=await res.json();
+        if(!res.ok||!data.ok)throw new Error(data.error||'Could not preview PDF pages.');
         if(gen!==state.previewGeneration||mode!==state.tool)return;
         total=data.total;
         if(!data.images.length)break;
@@ -367,118 +546,290 @@ async function loadPreview(fromFile=0){
     if(gen===state.previewGeneration){
       state.previewComplete=true;
       state.totalPages=state.pages.length;
-      renderPages();$('alertBox').hidden=true;
+      renderPages();
+      $('alertBox').hidden=true;
     }
-  }catch(err){if(gen===state.previewGeneration)showError(err.message||'Could not load previews.');}
-  finally{if(gen===state.previewGeneration){state.previewBusy=false;renderPageFooter();renderFiles();if(state.pendingFileStart!==null){const next=state.pendingFileStart;state.pendingFileStart=null;loadPreview(next);}}}
+  }catch(err){
+    if(gen===state.previewGeneration)showError(err.message||'Could not load previews.');
+  }finally{
+    if(gen===state.previewGeneration){
+      state.previewBusy=false;
+      renderPageFooter();
+      renderFiles();
+      if(state.pendingFileStart!==null){
+        const next=state.pendingFileStart;
+        state.pendingFileStart=null;
+        loadPreview(next);
+      }
+    }
+  }
 }
+
 function renderPageFooter(){
   $('pageCount').textContent=state.totalPages?`(${state.totalPages} pages)`:'';
   $('loadedPages').textContent=state.previewBusy?`Loading previews… ${state.nextStart} pages ready`:state.totalPages?`${state.pages.length} pages ready`:'';
-  // Previews are loaded automatically; no silent remainder can bypass user edits.
-  $('loadMore').hidden=true;$('loadAll').hidden=true;
+  $('loadMore').hidden=true;
+  $('loadAll').hidden=true;
 }
+
+// LIVE PDF ROTATION PREVIEW
+// The transform is applied to the PDF page image itself.
 function renderPages(){
   $('thumbGrid').innerHTML=state.pages.map((p,i)=>{
     const selectable=state.tool==='remove';
     const marked=selectable&&state.removed.has(p.i);
     const name=state.files[p.file]?.name||'PDF';
-    const source=state.tool==='organize'?`<span class="page-source" title="${escapeHtml(name)}">${escapeHtml(name)}</span>`:'';
+
+    const source=state.tool==='organize'
+      ? `<span class="page-source" title="${escapeHtml(name)}">${escapeHtml(name)}</span>`
+      : '';
+
     const isRotate=state.tool==='rotate';
     const angle=((p.rot%360)+360)%360;
-    const direction=angle===90?'90° clockwise':angle===270?'90° anticlockwise':angle===180?'180°':'Original orientation';
-    const actions=isRotate?`<div class="tile-actions"><button type="button" data-page-action="ccw:${i}" title="Rotate page ${p.i+1} anticlockwise" aria-label="Rotate page ${p.i+1} anticlockwise">↶</button><button type="button" data-page-action="cw:${i}" title="Rotate page ${p.i+1} clockwise" aria-label="Rotate page ${p.i+1} clockwise">↷</button></div>`:state.tool==='organize'?`<div class="tile-actions"><button type="button" data-page-action="rotate:${i}" aria-label="Rotate page ${p.i+1}" title="Rotate clockwise">↻</button><button type="button" data-page-action="delete:${i}" aria-label="Delete page ${p.i+1}" title="Delete page">×</button></div>`:'';
-    const status=isRotate?`<div class="rotation-state" aria-live="polite">${direction}</div>`:'';
-    const scale=angle===90||angle===270?'.72':'1';
-    return `<div class="thumb-body">
-  <div class="preview-sheet"
-       style="transform:rotate(${angle}deg) scale(${scale})">
-    <img alt="PDF page ${p.i+1}"
-         draggable="false"
-         src="${p.src}">
-    <span class="preview-page-corner" aria-hidden="true"></span>
-  </div>
-</div>`;
-  }).join('');renderPageFooter();
+
+    const direction=angle===90?'90° clockwise':
+                    angle===270?'90° anticlockwise':
+                    angle===180?'180°':
+                    'Original orientation';
+
+    const actions=isRotate
+      ? `<div class="tile-actions">
+          <button type="button" data-page-action="ccw:${i}"
+            title="Rotate anticlockwise"
+            aria-label="Rotate page ${p.i+1} anticlockwise">↶</button>
+          <button type="button" data-page-action="cw:${i}"
+            title="Rotate clockwise"
+            aria-label="Rotate page ${p.i+1} clockwise">↷</button>
+        </div>`
+      : state.tool==='organize'
+      ? `<div class="tile-actions">
+          <button type="button" data-page-action="rotate:${i}"
+            title="Rotate clockwise">↻</button>
+          <button type="button" data-page-action="delete:${i}"
+            title="Delete page">×</button>
+        </div>`
+      : '';
+
+    const status=isRotate
+      ? `<div class="rotation-state" aria-live="polite">${direction}</div>`
+      : '';
+
+    return `
+      <div class="page-tile
+          ${selectable?'selectable':''}
+          ${marked?'marked':''}
+          ${isRotate&&angle!==0?'rotation-edited':''}"
+          data-page-tile="${i}"
+          ${state.tool==='organize'?'draggable="true"':''}
+          ${selectable?`tabindex="0" role="checkbox"
+            aria-checked="${marked}"
+            aria-label="Remove page ${p.i+1}"`:''}>
+
+        <div class="thumb-body">
+          
+        <img class="page-preview-img rotation-${angle}"
+            src="${p.src}"
+            alt="PDF page ${p.i+1} — ${direction}"
+            draggable="false">
+
+        </div>
+
+        ${source}
+
+        <div class="thumb-footer">
+          <strong>Page ${p.i+1}</strong>
+          ${actions}
+        </div>
+
+        ${status}
+      </div>
+    `;
+  }).join('');
+
+  renderPageFooter();
 }
+
 function toggleRemove(i){
-  const p=state.pages[i];if(!p)return;
-  if(state.removed.has(p.i))state.removed.delete(p.i);else state.removed.add(p.i);
+  const p=state.pages[i];
+  if(!p)return;
+  if(state.removed.has(p.i))state.removed.delete(p.i);
+  else state.removed.add(p.i);
   $('settingsForm').elements.ranges.value=selectedRanges(state.removed);
   $('settingsForm').elements.ranges.setCustomValidity('');
-  $('alertBox').hidden=true;renderPages();
+  $('alertBox').hidden=true;
+  renderPages();
 }
+
 function setupOrganizerEvents(){
   const grid=$('thumbGrid');
   grid.addEventListener('click',e=>{
     const button=e.target.closest('[data-page-action]');
     if(button&&(state.tool==='organize'||state.tool==='rotate')){
-      e.preventDefault();e.stopPropagation();
-      const [action,index]=button.dataset.pageAction.split(':');const i=Number(index);
+      e.preventDefault();
+      e.stopPropagation();
+      const [action,index]=button.dataset.pageAction.split(':');
+      const i=Number(index);
       if(!Number.isInteger(i)||!state.pages[i])return;
       if(action==='rotate'||action==='cw')state.pages[i].rot=(state.pages[i].rot+90)%360;
       else if(action==='ccw')state.pages[i].rot=(state.pages[i].rot+270)%360;
       else if(action==='delete')state.pages.splice(i,1);
       else return;
-      renderPages();return;
+      renderPages();
+      return;
     }
     if(state.tool==='remove'){
-      const tile=e.target.closest('[data-page-tile]');if(tile)toggleRemove(+tile.dataset.pageTile);
+      const tile=e.target.closest('[data-page-tile]');
+      if(tile)toggleRemove(+tile.dataset.pageTile);
     }
   });
-  grid.addEventListener('keydown',e=>{if(state.tool==='remove'&&(e.key===' '||e.key==='Enter')){const tile=e.target.closest('[data-page-tile]');if(tile){e.preventDefault();toggleRemove(+tile.dataset.pageTile);}}});
+  grid.addEventListener('keydown',e=>{
+    if(state.tool==='remove'&&(e.key===' '||e.key==='Enter')){
+      const tile=e.target.closest('[data-page-tile]');
+      if(tile){
+        e.preventDefault();
+        toggleRemove(+tile.dataset.pageTile);
+      }
+    }
+  });
   grid.addEventListener('dragstart',e=>{
-    const tile=e.target.closest('[data-page-tile]');if(!tile||state.tool!=='organize')return;
-    state.dragIndex=+tile.dataset.pageTile;tile.classList.add('dragging');
-    e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(state.dragIndex));
+    const tile=e.target.closest('[data-page-tile]');
+    if(!tile||state.tool!=='organize')return;
+    state.dragIndex=+tile.dataset.pageTile;
+    tile.classList.add('dragging');
+    e.dataTransfer.effectAllowed='move';
+    e.dataTransfer.setData('text/plain',String(state.dragIndex));
   });
   grid.addEventListener('dragover',e=>{
-    const tile=e.target.closest('[data-page-tile]');if(!tile||state.dragIndex===null)return;
-    e.preventDefault();grid.querySelectorAll('.drag-target').forEach(t=>t.classList.remove('drag-target'));tile.classList.add('drag-target');
+    const tile=e.target.closest('[data-page-tile]');
+    if(!tile||state.dragIndex===null)return;
+    e.preventDefault();
+    grid.querySelectorAll('.drag-target').forEach(t=>t.classList.remove('drag-target'));
+    tile.classList.add('drag-target');
   });
   grid.addEventListener('drop',e=>{
-    const tile=e.target.closest('[data-page-tile]');if(!tile||state.dragIndex===null)return;
-    e.preventDefault();const from=state.dragIndex,to=+tile.dataset.pageTile;
-    const moved=state.pages.splice(from,1)[0];state.pages.splice(to,0,moved);state.dragIndex=null;renderPages();
+    const tile=e.target.closest('[data-page-tile]');
+    if(!tile||state.dragIndex===null)return;
+    e.preventDefault();
+    const from=state.dragIndex,to=+tile.dataset.pageTile;
+    const moved=state.pages.splice(from,1)[0];
+    state.pages.splice(to,0,moved);
+    state.dragIndex=null;
+    renderPages();
   });
-  grid.addEventListener('dragend',()=>{state.dragIndex=null;grid.querySelectorAll('.dragging,.drag-target').forEach(t=>t.classList.remove('dragging','drag-target'));});
+  grid.addEventListener('dragend',()=>{
+    state.dragIndex=null;
+    grid.querySelectorAll('.dragging,.drag-target').forEach(t=>t.classList.remove('dragging','drag-target'));
+  });
 }
-async function loadAllPages(){if(state.files.length){resetOrganizer();loadPreview();}}
+
+async function loadAllPages(){
+  if(state.files.length){
+    resetOrganizer();
+    loadPreview();
+  }
+}
+
 function main(){
-  renderDashboard();filterTools();setupOrganizerEvents();
+  renderDashboard();
+  filterTools();
+  setupOrganizerEvents();
   $('toolSearch').addEventListener('input',filterTools);
-  $('clearSearch').addEventListener('click',()=>{$('toolSearch').value='';filterTools();$('toolSearch').focus()});
-  document.addEventListener('keydown',e=>{if(e.key==='/'&&!state.tool&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)){e.preventDefault();$('toolSearch').focus();}});
+  $('clearSearch').addEventListener('click',()=>{
+    $('toolSearch').value='';
+    filterTools();
+    $('toolSearch').focus();
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='/'&&!state.tool&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)){
+      e.preventDefault();
+      $('toolSearch').focus();
+    }
+  });
   $('backBtn').addEventListener('click',goHome);
-  $('chooseBtn').addEventListener('click',e=>{e.stopPropagation();$('fileInput').click();});
-  $('dropZone').addEventListener('click',e=>{if(!e.target.closest('button'))$('fileInput').click();});
-  $('dropZone').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('fileInput').click()}});
-  ['dragover','dragenter'].forEach(name=>$('dropZone').addEventListener(name,e=>{e.preventDefault();$('dropZone').classList.add('drag-over');}));
-  ['drop','dragleave'].forEach(name=>$('dropZone').addEventListener(name,e=>{e.preventDefault();$('dropZone').classList.remove('drag-over');if(name==='drop'&&e.dataTransfer?.files)addFiles(e.dataTransfer.files);}));
-  $('fileInput').addEventListener('change',e=>{addFiles(e.target.files);e.target.value='';});
-  $('folderInput').addEventListener('change',e=>{addFiles(e.target.files);e.target.value='';});
-  $('cameraInput').addEventListener('change',e=>{addFiles(e.target.files);e.target.value='';});
+  $('chooseBtn').addEventListener('click',e=>{
+    e.stopPropagation();
+    $('fileInput').click();
+  });
+  $('dropZone').addEventListener('click',e=>{
+    if(!e.target.closest('button'))$('fileInput').click();
+  });
+  $('dropZone').addEventListener('keydown',e=>{
+    if(e.key==='Enter'||e.key===' '){
+      e.preventDefault();
+      $('fileInput').click();
+    }
+  });
+  ['dragover','dragenter'].forEach(name=>$('dropZone').addEventListener(name,e=>{
+    e.preventDefault();
+    $('dropZone').classList.add('drag-over');
+  }));
+  ['drop','dragleave'].forEach(name=>$('dropZone').addEventListener(name,e=>{
+    e.preventDefault();
+    $('dropZone').classList.remove('drag-over');
+    if(name==='drop'&&e.dataTransfer?.files)addFiles(e.dataTransfer.files);
+  }));
+  $('fileInput').addEventListener('change',e=>{
+    addFiles(e.target.files);
+    e.target.value='';
+  });
+  $('folderInput').addEventListener('change',e=>{
+    addFiles(e.target.files);
+    e.target.value='';
+  });
+  $('cameraInput').addEventListener('change',e=>{
+    addFiles(e.target.files);
+    e.target.value='';
+  });
   $('addMore').addEventListener('click',()=>$('fileInput').click());
   $('addFolder').addEventListener('click',()=>$('folderInput').click());
   $('cameraBtn').addEventListener('click',()=>$('cameraInput').click());
-  $('clearFiles').addEventListener('click',()=>{state.files=[];state.removed.clear();resetOrganizer();renderFiles();$('alertBox').hidden=true;$('successBox').hidden=true;});
-  $('restorePages').addEventListener('click',()=>{if(state.tool==='remove'){state.removed.clear();$('settingsForm').elements.ranges.value='';renderPages();}else if(state.files.length){resetOrganizer();loadPreview();}});
+  $('clearFiles').addEventListener('click',()=>{
+    state.files=[];
+    state.removed.clear();
+    resetOrganizer();
+    renderFiles();
+    $('alertBox').hidden=true;
+    $('successBox').hidden=true;
+  });
+  $('restorePages').addEventListener('click',()=>{
+    if(state.tool==='remove'){
+      state.removed.clear();
+      $('settingsForm').elements.ranges.value='';
+      renderPages();
+    }else if(state.files.length){
+      resetOrganizer();
+      loadPreview();
+    }
+  });
   $('loadMore').addEventListener('click',()=>loadPreview(true));
   $('loadAll').addEventListener('click',loadAllPages);
   $('runButton').addEventListener('click',run);
-  $('settingsForm').addEventListener('change',e=>{if(e.target.name==='rotate_mode'){ $('pageOrganizer').hidden=state.tool==='rotate'&&e.target.value==='bulk'; }});
+  $('settingsForm').addEventListener('change',e=>{
+    if(e.target.name==='rotate_mode'){
+      $('pageOrganizer').hidden=state.tool==='rotate'&&e.target.value==='bulk';
+    }
+  });
   $('settingsForm').addEventListener('input',e=>{
     if(e.target.name==='ranges'&&state.tool==='remove')syncRemoveFromField();
   });
   window.addEventListener('hashchange',()=>{
-    if(location.hash.startsWith('#tool-')){const tool=location.hash.slice(6);if(tools[tool]&&tool!==state.tool)openTool(tool);}
-    else if(state.tool)goHome();
+    if(location.hash.startsWith('#tool-')){
+      const tool=location.hash.slice(6);
+      if(tools[tool]&&tool!==state.tool)openTool(tool);
+    }else if(state.tool)goHome();
   });
-  if(location.hash.startsWith('#tool-')&&tools[location.hash.slice(6)])openTool(location.hash.slice(6));
+  if(location.hash.startsWith('#tool-')&&tools[location.hash.slice(6)]){
+    openTool(location.hash.slice(6));
+  }
   fetch('/api/health').then(r=>r.json()).then(data=>{
     state.officeAvailable=!!data.office;
     $('engineStatus').textContent=`Local engine ready · ${data.tools} tools`;
-    if(state.tool&&officeTools.has(state.tool))$('officeNote').textContent=state.officeAvailable?'LibreOffice available; local Office or browser fallback is also supported.':'Local Microsoft Office or Edge/Chromium can be used as a fallback.';
-  }).catch(()=>{$('engineStatus').textContent='Local engine unavailable';});
+    if(state.tool&&officeTools.has(state.tool)){
+      $('officeNote').textContent=state.officeAvailable?'LibreOffice available; local Office or browser fallback is also supported.':'Local Microsoft Office or Edge/Chromium can be used as a fallback.';
+    }
+  }).catch(()=>{
+    $('engineStatus').textContent='Local engine unavailable';
+  });
 }
+
 document.addEventListener('DOMContentLoaded',main);
