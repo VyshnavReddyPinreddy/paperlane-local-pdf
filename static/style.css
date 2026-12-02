@@ -143,3 +143,94 @@
 .page-tile .thumb-body .page-preview-img.rotation-90{transform:rotate(90deg) scale(.72)}
 .page-tile .thumb-body .page-preview-img.rotation-180{transform:rotate(180deg) scale(1)}
 .page-tile .thumb-body .page-preview-img.rotation-270{transform:rotate(270deg) scale(.72)}
+
+
+/* v1.5 tool workspace density and persistent process action */
+.site-header{height:62px}
+.nav-inner{padding:0 24px;gap:20px}
+.brand{font-size:22px}
+.brand-logo{width:32px;height:32px;border-radius:9px}
+.brand-logo svg{width:21px;height:21px}
+.nav-search{height:36px}
+.connection-status{padding:5px 11px}
+
+.workspace{padding-top:17px;padding-bottom:120px;min-height:calc(100vh - 62px)}
+.tool-topbar{display:flex;align-items:center;gap:22px;margin-bottom:17px;min-height:62px}
+.tool-topbar .back-button{flex:0 0 auto;padding:8px 16px 8px 0;margin:0;border-right:1px solid #dfe5ed;font-size:12px;white-space:nowrap}
+.tool-topbar .back-button span{font-size:17px}
+.tool-topbar .workspace-heading{margin:0;display:flex;gap:12px;align-items:center;min-width:0}
+.tool-topbar .workspace-heading .active-icon{width:46px;height:46px;border-radius:12px;margin:0;flex:none}
+.tool-topbar .workspace-heading .active-icon svg{width:24px;height:24px}
+.tool-topbar .workspace-heading .small-kicker{letter-spacing:1px;font-size:9px;margin:0 0 1px}
+.tool-topbar .workspace-heading h1{font-size:23px;line-height:1.2;letter-spacing:-.55px;margin:0 0 2px}
+.tool-topbar .workspace-heading p:last-child{font-size:11px;line-height:1.4;margin:0}
+.workspace .notice{margin-bottom:12px;padding:10px 14px}
+.work-columns{gap:18px;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr)}
+
+/* A smaller upload target; selected files remain visible without scrolling. */
+.drop-zone{min-height:144px;padding:14px 16px;border-radius:13px}
+.drop-illustration{width:36px;height:36px;border-radius:9px;margin-bottom:6px}
+.drop-illustration svg{width:23px;height:23px}
+.drop-zone p{font-size:13px}
+.drop-zone>span{margin:2px 0 8px;font-size:10px}
+.primary-small{font-size:12px;padding:8px 15px}
+.file-summary{margin-top:7px;padding:6px 10px;font-size:11px}
+.file-tools{margin-top:13px;align-items:center}
+.file-list{margin-top:8px;gap:6px}
+.file-entry{padding:8px 11px;gap:10px}
+.entry-icon{height:34px;width:34px}
+.empty-files{padding:13px 10px}
+.file-tools h3{font-size:13px}
+.file-action-links{gap:12px}
+.page-organizer{margin-top:14px;padding:15px}
+
+.settings-panel{padding:17px 18px;border-radius:13px}
+.panel-heading{padding-bottom:10px;margin-bottom:13px}
+.panel-heading h3{font-size:14px}
+.setting-group{margin-bottom:13px}
+.setting-group>label,.setting-group>legend{margin-bottom:5px}
+.setting-note{padding:10px;font-size:11px}
+.setting-divider{margin:13px 0}
+.privacy-inline{padding-top:11px;margin-top:8px}
+
+/* Keep the action reachable while pages/settings are long. */
+.workspace .run-footer{
+  position:fixed;bottom:0;left:0;right:0;z-index:19;
+  display:flex;align-items:center;justify-content:flex-end;gap:18px;
+  margin:0;padding:10px max(24px, calc((100vw - 1160px)/2));
+  background:rgba(255,255,255,.97);border-top:1px solid #dee5f0;
+  box-shadow:0 -6px 22px rgba(24,37,54,.07);
+  backdrop-filter:blur(10px);
+}
+.workspace .run-footer p{font-size:11px;line-height:1.35}
+.workspace .run-footer p span{font-size:10px}
+.workspace .run-button{min-width:175px;padding:11px 16px;gap:22px;font-size:13px}
+.workspace .run-button:disabled{background:#a2afc7;box-shadow:none}
+
+@media(max-width:760px){
+  .site-header{height:58px}
+  .nav-inner{padding:0 12px;gap:10px}
+  .workspace{padding-top:12px;padding-bottom:105px}
+  .tool-topbar{gap:11px;margin-bottom:13px;min-height:50px}
+  .tool-topbar .back-button{padding-right:9px;font-size:11px}
+  .tool-topbar .workspace-heading{gap:9px}
+  .tool-topbar .workspace-heading .active-icon{width:40px;height:40px}
+  .tool-topbar .workspace-heading .active-icon svg{width:21px;height:21px}
+  .tool-topbar .workspace-heading h1{font-size:19px}
+  .tool-topbar .workspace-heading .small-kicker{font-size:8px}
+  .tool-topbar .workspace-heading p:last-child{font-size:10px}
+  .work-columns{grid-template-columns:1fr;gap:13px}
+  .settings-panel{order:0}
+  .workspace .run-footer{padding:9px 16px;gap:10px;justify-content:space-between}
+  .workspace .run-footer p{font-size:10px;max-width:50%;text-align:left}
+  .workspace .run-button{min-width:154px;padding:11px 12px}
+}
+@media(max-width:460px){
+  .tool-topbar{align-items:center;gap:8px}
+  .tool-topbar .back-button{font-size:0;padding:7px 8px 7px 0}
+  .tool-topbar .back-button span{font-size:20px}
+  .tool-topbar .workspace-heading h1{font-size:18px}
+  .tool-topbar .workspace-heading p:last-child{font-size:10px}
+  .workspace .run-footer p span{display:none}
+  .workspace .run-footer p{max-width:42%;font-size:10px}
+}
