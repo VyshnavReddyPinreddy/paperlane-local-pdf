@@ -1,0 +1,519 @@
+
+/*
+  Paperlane Workspace UI
+
+  Layout:
+  - Selected files and previews on the left
+  - Upload area at top right
+  - Tool settings below upload area
+  - Persistent processing button at bottom
+*/
+
+/* ======================================
+   MAIN WORKSPACE
+   ====================================== */
+
+.workspace {
+    padding-top: 18px;
+}
+
+/* Hide redundant per-tool heading */
+.workspace .tool-topbar {
+    display: none !important;
+}
+
+.work-columns {
+    display: grid;
+
+    grid-template-columns:
+        minmax(0, 1.65fr)
+        minmax(285px, 0.95fr);
+
+    gap: 20px;
+    align-items: start;
+}
+
+/* Left: selected documents */
+.file-column {
+    display: block;
+    min-width: 0;
+}
+
+/* Right: upload and tool settings */
+.right-rail {
+    display: flex;
+    flex-direction: column;
+
+    gap: 15px;
+    min-width: 0;
+
+    position: sticky;
+
+    /*
+      Moves the upload area slightly downward
+      to align with the first row of PDF cards.
+    */
+    margin-top: 44px;
+    top: 80px;
+
+    align-self: start;
+}
+
+/* ======================================
+   UPLOAD AREA
+   ====================================== */
+
+.right-rail .drop-zone,
+.right-rail .drop-zone.has-files {
+    height: auto;
+    min-height: 194px;
+
+    flex: none;
+
+    padding: 20px 16px;
+    border-radius: 14px;
+
+    background: #ffffff !important;
+
+    border: 2px dashed #d0d9e6 !important;
+    box-shadow: none;
+}
+
+.right-rail .drop-zone:hover,
+.right-rail .drop-zone:focus-visible,
+.right-rail .drop-zone.drag-over {
+    border-color: #7b96e9 !important;
+    background: #f8faff !important;
+}
+
+.right-rail .drop-illustration {
+    width: 40px;
+    height: 40px;
+
+    margin-bottom: 9px;
+}
+
+.right-rail .drop-illustration svg {
+    width: 26px;
+    height: 26px;
+}
+
+.right-rail .drop-zone p {
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.right-rail .drop-zone > span {
+    margin: 4px 0 12px;
+}
+
+/* Remove repeated selected-file confirmation */
+.right-rail #fileSummary {
+    display: none !important;
+}
+
+/* ======================================
+   TOOL SETTINGS
+   ====================================== */
+
+.right-rail .settings-panel {
+    display: block;
+
+    position: static;
+
+    min-width: 0;
+    width: 100%;
+
+    padding: 18px 20px;
+
+    border: 1px solid #e0e6ef;
+    border-radius: 14px;
+
+    background: #ffffff;
+    box-shadow: 0 2px 12px rgba(28, 43, 68, 0.035);
+}
+
+/* Tool settings are never hidden */
+.right-rail .settings-panel[hidden] {
+    display: block !important;
+}
+
+.right-rail .panel-heading {
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+}
+
+.right-rail .panel-heading h3 {
+    font-size: 14px;
+    font-weight: 750;
+}
+
+/* Brief explanations for tools
+   without configurable settings */
+.tool-information {
+    background: #f5f7fc;
+
+    border: 1px solid #edf0f6;
+    border-radius: 9px;
+
+    padding: 14px 15px;
+
+    color: #62728a;
+    font-size: 12px;
+    line-height: 1.75;
+}
+
+/* Remove repetitive privacy message.
+   Privacy is already shown in the navbar
+   and footer. */
+.right-rail .privacy-inline {
+    display: none !important;
+}
+
+/* Keep actual settings compact */
+.right-rail .setting-group {
+    margin-bottom: 15px;
+}
+
+.right-rail .setting-divider {
+    margin: 13px 0;
+}
+
+/* ======================================
+   SELECTED FILES HEADER
+   ====================================== */
+
+.file-column > .file-tools {
+    margin: 0 0 14px;
+
+    min-height: 32px;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.file-column .file-tools h3 {
+    font-size: 14px;
+}
+
+/* Remove redundant add controls */
+.file-column #addFolder,
+.file-column #addMore {
+    display: none !important;
+}
+
+/* Preserve a single Clear button */
+.file-column .file-action-links {
+    margin-left: auto;
+}
+
+/* ======================================
+   FILE PREVIEW GALLERY
+   ====================================== */
+
+.file-column > .file-list {
+    margin: 0;
+}
+
+.file-gallery {
+    display: grid;
+
+    grid-template-columns:
+        repeat(auto-fill, minmax(160px, 1fr));
+
+    gap: 14px;
+    align-content: start;
+}
+
+/* Empty state */
+.gallery-empty {
+    grid-column: 1 / -1;
+
+    min-height: 205px;
+
+    display: grid;
+    place-items: center;
+
+    padding: 24px;
+
+    color: #8995a6;
+    font-size: 13px;
+    text-align: center;
+
+    background: #ffffff;
+
+    border: 1px dashed #d6dfed;
+    border-radius: 13px;
+}
+
+/* File card */
+.file-card {
+    position: relative;
+    min-width: 0;
+
+    padding: 9px;
+
+    border: 1px solid #e1e7ef;
+    border-radius: 12px;
+
+    background: #ffffff;
+
+    box-shadow: 0 2px 10px rgba(25, 43, 77, 0.04);
+
+    transition:
+        border-color 0.16s,
+        box-shadow 0.16s;
+}
+
+/* Merge file dragging */
+.file-card[draggable="true"] {
+    cursor: grab;
+}
+
+.file-card[draggable="true"]:active {
+    cursor: grabbing;
+}
+
+.file-card.is-dragging {
+    opacity: 0.36;
+}
+
+.file-card.drop-target {
+    border-color: #355fe4;
+
+    box-shadow: 0 0 0 2px rgba(53, 95, 228, 0.22);
+}
+
+/* ======================================
+   PDF THUMBNAILS
+   ====================================== */
+
+.file-card-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    height: 174px;
+
+    overflow: hidden;
+
+    background: #f5f7fb;
+    border-radius: 8px;
+
+    color: #8390a4;
+    font-size: 11px;
+    text-align: center;
+}
+
+.file-card-preview img {
+    display: block;
+
+    max-width: calc(100% - 14px);
+    max-height: calc(100% - 14px);
+
+    width: auto;
+    height: auto;
+
+    object-fit: contain;
+
+    background: #ffffff;
+
+    box-shadow: 0 2px 8px rgba(24, 38, 56, 0.13);
+}
+
+/* ======================================
+   FILE DETAILS
+   ====================================== */
+
+.file-card-info {
+    padding: 10px 2px 4px;
+    min-width: 0;
+}
+
+.file-card-name {
+    color: #273750;
+
+    font-size: 12px;
+    font-weight: 700;
+
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.file-card-meta {
+    color: #8492a5;
+
+    font-size: 10px;
+    margin-top: 4px;
+}
+
+/* No "Drag to reorder" label under PDFs */
+.file-drag-label {
+    display: none !important;
+}
+
+/* ======================================
+   REMOVE FILE BUTTON
+   ====================================== */
+
+.file-card-remove {
+    position: absolute;
+
+    top: 13px;
+    right: 13px;
+
+    display: grid;
+    place-items: center;
+
+    height: 27px;
+    width: 27px;
+
+    padding: 0;
+
+    border: 1px solid #e1e6ed;
+    border-radius: 7px;
+
+    background: #ffffff;
+
+    color: #a34b5a;
+
+    font-size: 20px;
+    line-height: 1;
+}
+
+.file-card-remove:hover {
+    background: #fff0f2;
+    color: #c4384d;
+}
+
+/* ======================================
+   PAGE ORGANIZER
+   ====================================== */
+
+.file-column > .page-organizer {
+    margin-top: 22px;
+}
+
+/* ======================================
+   BOTTOM ACTION BAR
+   ====================================== */
+
+.workspace .run-footer {
+    display: flex;
+
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 18px;
+
+    padding-top: 10px;
+    padding-bottom: 10px;
+}
+
+/* Keep only one concise footer message */
+.workspace .run-footer p {
+    text-align: left;
+
+    font-size: 11px;
+    font-weight: 650;
+
+    color: #637288;
+}
+
+/* Remove repeated output-location message */
+.workspace .run-footer p span {
+    display: none;
+}
+
+/* Action-specific button text comes
+   from workspace-ui.js */
+.workspace .run-button {
+    min-width: 188px;
+
+    justify-content: space-between;
+
+    font-size: 13px;
+    font-weight: 700;
+}
+
+/* ======================================
+   MEDIUM SCREENS
+   ====================================== */
+
+@media (max-width: 980px) {
+    .work-columns {
+        grid-template-columns:
+            minmax(0, 1.4fr)
+            minmax(260px, 0.9fr);
+
+        gap: 14px;
+    }
+
+    .file-gallery {
+        grid-template-columns:
+            repeat(auto-fill, minmax(136px, 1fr));
+
+        gap: 10px;
+    }
+
+    .file-card-preview {
+        height: 148px;
+    }
+
+    .right-rail {
+        margin-top: 42px;
+        top: 72px;
+    }
+}
+
+/* ======================================
+   MOBILE AND NARROW WINDOWS
+   ====================================== */
+
+@media (max-width: 760px) {
+    .work-columns {
+        grid-template-columns: 1fr;
+    }
+
+    /* Upload and settings first on mobile */
+    .right-rail {
+        position: static;
+
+        grid-row: 1;
+
+        margin-top: 0;
+    }
+
+    .file-column {
+        grid-row: 2;
+    }
+
+    .right-rail .drop-zone,
+    .right-rail .drop-zone.has-files {
+        min-height: 135px;
+        padding: 14px;
+    }
+
+    .file-gallery {
+        grid-template-columns:
+            repeat(auto-fill, minmax(140px, 1fr));
+    }
+
+    .file-card-preview {
+        height: 145px;
+    }
+
+    .workspace .run-footer {
+        padding: 9px 15px;
+    }
+
+    .workspace .run-footer p {
+        max-width: 50%;
+    }
+
+    .workspace .run-button {
+        min-width: 150px;
+    }
+}

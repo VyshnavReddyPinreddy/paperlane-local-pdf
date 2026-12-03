@@ -1,313 +1,918 @@
+
 """Run from the project root: python -m pytest tests -v"""
+
 import sys
 from pathlib import Path
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parents[1])
+)
+
 import pymupdf as fitz
 import pytest
-from PIL import Image,ImageDraw
-from engine import process, ToolError,ALL_TOOLS
+from PIL import Image, ImageDraw
+
+from engine import process, ToolError, ALL_TOOLS
+
 
 @pytest.fixture
 def samples(tmp_path):
-    pdf=tmp_path/'source.pdf'
-    d=fitz.open()
+    pdf = tmp_path / 'source.pdf'
+    d = fitz.open()
+
     for i in range(4):
-        p=d.new_page(width=400,height=500)
-        p.insert_text((40,60),f'Unique source page {i+1}',fontsize=20)
-    d.save(pdf);d.close()
-    pdf2=tmp_path/'other.pdf'
-    d=fitz.open();d.new_page().insert_text((30,30),'Another PDF');d.save(pdf2);d.close()
-    image=tmp_path/'photo.jpg'
-    img=Image.new('RGB',(300,400),'white')
-    ImageDraw.Draw(img).text((20,20),'Private local image',fill='black')
-    img.save(image,quality=93)
-    return pdf,pdf2,image
+        p = d.new_page(width=400, height=500)
+        p.insert_text(
+            (40, 60),
+            f'Unique source page {i+1}',
+            fontsize=20
+        )
+
+    d.save(pdf)
+    d.close()
+
+    pdf2 = tmp_path / 'other.pdf'
+    d = fitz.open()
+    d.new_page().insert_text(
+        (30, 30),
+        'Another PDF'
+    )
+    d.save(pdf2)
+    d.close()
+
+    image = tmp_path / 'photo.jpg'
+    img = Image.new(
+        'RGB',
+        (300, 400),
+        'white'
+    )
+    ImageDraw.Draw(img).text(
+        (20, 20),
+        'Private local image',
+        fill='black'
+    )
+    img.save(image, quality=93)
+
+    return pdf, pdf2, image
 
 
-def call(tmp_path,tool,files,opts=None):
-    output=tmp_path/('job_'+tool.replace('-','_'))
+def call(tmp_path, tool, files, opts=None):
+    output = tmp_path / (
+        'job_' + tool.replace('-', '_')
+    )
     output.mkdir(exist_ok=True)
-    path,name=process(tool,files,[p.name for p in files],opts or {},output)
-    assert path.exists() and path.stat().st_size>0
+
+    path, name = process(
+        tool,
+        files,
+        [p.name for p in files],
+        opts or {},
+        output
+    )
+
+    assert path.exists()
+    assert path.stat().st_size > 0
     return path
 
 
 def test_all_tools_present():
-    assert len(ALL_TOOLS)==18
+    assert len(ALL_TOOLS) == 17
+    assert 'jpg-pdf' in ALL_TOOLS
+    assert 'scan-pdf' not in ALL_TOOLS
+    assert 'crop' not in ALL_TOOLS
 
 
-def test_merge(tmp_path,samples):
-    a,b,_=samples
-    out=call(tmp_path,'merge',[a,b])
-    with fitz.open(out) as d:assert d.page_count==5
-
-@pytest.mark.parametrize('mode,extra,expected',[
-    ('every',{},4),('chunks',{'chunk':2},2),('ranges',{'ranges':'1-2, 4'},2),
-])
-def test_split(tmp_path,samples,mode,extra,expected):
-    import zipfile
-    out=call(tmp_path,'split',[samples[0]],{'mode':mode,**extra})
-    with zipfile.ZipFile(out) as z:assert len(z.namelist())==expected
+def test_removed_scan_tool_rejected(tmp_path, samples):
+    with pytest.raises(ToolError, match='Unknown tool'):
+        call(
+            tmp_path,
+            'scan-pdf',
+            [samples[2]]
+        )
 
 
-def test_remove(tmp_path,samples):
-    out=call(tmp_path,'remove',[samples[0]],{'ranges':'2-3'})
+def test_merge(tmp_path, samples):
+    a, b, _ = samples
+
+    out = call(
+        tmp_path,
+        'merge',
+        [a, b]
+    )
+
     with fitz.open(out) as d:
-        assert d.page_count==2
+        assert d.page_count == 5
+
+
+@pytest.mark.parametrize(
+    'mode,extra,expected',
+    [
+        ('every', {}, 4),
+        ('chunks', {'chunk':2}, 2),
+        ('ranges', {'ranges':'1-2, 4'}, 2)
+    ]
+)
+def test_split(
+    tmp_path, samples, mode, extra, expected
+):
+    import zipfile
+
+    out = call(
+        tmp_path,
+        'split',
+        [samples[0]],
+        {'mode':mode, **extra}
+    )
+
+    with zipfile.ZipFile(out) as z:
+        assert len(z.namelist()) == expected
+
+
+def test_remove(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'remove',
+        [samples[0]],
+        {'ranges':'2-3'}
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 2
         assert 'page 4' in d[1].get_text()
 
 
-def test_extract(tmp_path,samples):
-    out=call(tmp_path,'extract',[samples[0]],{'ranges':'1,4'})
-    with fitz.open(out) as d:assert d.page_count==2
+def test_extract(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'extract',
+        [samples[0]],
+        {'ranges':'1,4'}
+    )
 
-
-def test_organize(tmp_path,samples):
-    out=call(tmp_path,'organize',[samples[0]],{'pages':[{'file':0,'i':3,'rot':90},{'file':0,'i':0,'rot':0}]})
     with fitz.open(out) as d:
-        assert d.page_count==2 and d[0].rotation==90
+        assert d.page_count == 2
+
+
+def test_organize(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'organize',
+        [samples[0]],
+        {
+            'pages': [
+                {'file':0, 'i':3, 'rot':90},
+                {'file':0, 'i':0, 'rot':0}
+            ]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 2
+        assert d[0].rotation == 90
         assert 'page 4' in d[0].get_text()
 
 
-def test_images_to_pdf(tmp_path,samples):
-    im=samples[2]
-    for tool in ('jpg-pdf','scan-pdf'):
-        out=call(tmp_path,tool,[im,im],{'size':'a4','effect':'document'})
-        with fitz.open(out) as d:assert d.page_count==2
+def test_images_to_pdf(tmp_path, samples):
+    image = samples[2]
+
+    out = call(
+        tmp_path,
+        'jpg-pdf',
+        [image, image],
+        {'size':'a4'}
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 2
 
 
-def test_pdf_to_jpg(tmp_path,samples):
+def test_image_conversion_respects_order(tmp_path):
+    """
+    If images are supplied in blue, red order,
+    the resulting PDF must have blue page first.
+    """
+    red = tmp_path / 'red.png'
+    blue = tmp_path / 'blue.png'
+
+    Image.new(
+        'RGB', (200, 200), (255, 0, 0)
+    ).save(red)
+
+    Image.new(
+        'RGB', (200, 200), (0, 0, 255)
+    ).save(blue)
+
+    out = call(
+        tmp_path,
+        'jpg-pdf',
+        [blue, red],
+        {'size':'original'}
+    )
+
+    with fitz.open(out) as doc:
+        assert doc.page_count == 2
+
+        first = doc[0].get_pixmap(
+            colorspace=fitz.csRGB,
+            alpha=False
+        )
+        second = doc[1].get_pixmap(
+            colorspace=fitz.csRGB,
+            alpha=False
+        )
+
+        def center_rgb(pix):
+            x = pix.width // 2
+            y = pix.height // 2
+            return pix.pixel(x, y)[:3]
+
+        r1, g1, b1 = center_rgb(first)
+        r2, g2, b2 = center_rgb(second)
+
+        assert b1 > 200 and r1 < 60 and g1 < 60
+        assert r2 > 200 and g2 < 60 and b2 < 60
+
+
+def test_pdf_to_jpg(tmp_path, samples):
     import zipfile
-    out=call(tmp_path,'pdf-jpg',[samples[0]],{'dpi':96})
+
+    out = call(
+        tmp_path,
+        'pdf-jpg',
+        [samples[0]],
+        {'dpi':96}
+    )
+
     with zipfile.ZipFile(out) as z:
-        assert len(z.namelist())==4
-        assert all(z.read(s).startswith(b'\xff\xd8') for s in z.namelist())
+        assert len(z.namelist()) == 4
+        assert all(
+            z.read(s).startswith(b'\xff\xd8')
+            for s in z.namelist()
+        )
 
 
-def test_compression(tmp_path,samples):
-    for level in ('lossless','balanced','strong'):
-        out=call(tmp_path,'compress',[samples[0]],{'level':level})
-        with fitz.open(out) as d:assert d.page_count==4 and 'source' in d[0].get_text()
+def test_compression(tmp_path, samples):
+    for level in (
+        'lossless',
+        'balanced',
+        'strong'
+    ):
+        out = call(
+            tmp_path,
+            'compress',
+            [samples[0]],
+            {'level':level}
+        )
+
+        with fitz.open(out) as d:
+            assert d.page_count == 4
+            assert 'source' in d[0].get_text()
 
 
-def test_rotate(tmp_path,samples):
-    out=call(tmp_path,'rotate',[samples[0]],{'scope':'odd','angle':90})
-    with fitz.open(out) as d:assert [p.rotation for p in d]==[90,0,90,0]
+def test_rotate(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'rotate',
+        [samples[0]],
+        {'scope':'odd', 'angle':90}
+    )
+
+    with fitz.open(out) as d:
+        assert [
+            p.rotation for p in d
+        ] == [90, 0, 90, 0]
 
 
-def test_page_numbers(tmp_path,samples):
-    out=call(tmp_path,'page-numbers',[samples[0]],{'style':'full','start':2})
+def test_page_numbers(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'page-numbers',
+        [samples[0]],
+        {
+            'style':'full',
+            'start':2
+        }
+    )
+
     with fitz.open(out) as d:
         assert 'Page 2 of 5' in d[0].get_text()
 
 
-def test_watermark(tmp_path,samples):
-    out=call(tmp_path,'watermark',[samples[0]],{'text':'SECRET','angle':0})
-    with fitz.open(out) as d:assert 'SECRET' in d[0].get_text()
+def test_watermark(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'watermark',
+        [samples[0]],
+        {
+            'text':'SECRET',
+            'angle':0
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert 'SECRET' in d[0].get_text()
 
 
-def test_protect_unlock(tmp_path,samples):
-    locked=call(tmp_path,'protect',[samples[0]],{'user_password':'hello123','owner_password':'owner456'})
-    d=fitz.open(locked)
+def test_protect_unlock(tmp_path, samples):
+    locked = call(
+        tmp_path,
+        'protect',
+        [samples[0]],
+        {
+            'user_password':'hello123',
+            'owner_password':'owner456'
+        }
+    )
+
+    d = fitz.open(locked)
     assert d.needs_pass
     assert not d.authenticate('wrong')
     assert d.authenticate('hello123')
     d.close()
-    unlocked=call(tmp_path,'unlock',[locked],{'password':'hello123'})
-    with fitz.open(unlocked) as d:assert not d.needs_pass and d.page_count==4
+
+    unlocked = call(
+        tmp_path,
+        'unlock',
+        [locked],
+        {'password':'hello123'}
+    )
+
+    with fitz.open(unlocked) as d:
+        assert not d.needs_pass
+        assert d.page_count == 4
 
 
-def test_invalid_ranges(tmp_path,samples):
-    with pytest.raises(ToolError):call(tmp_path,'remove',[samples[0]],{'ranges':'999'})
+def test_invalid_ranges(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'remove',
+            [samples[0]],
+            {'ranges':'999'}
+        )
 
 
-def test_batch(tmp_path,samples):
+def test_batch(tmp_path, samples):
     import zipfile
-    a,b,_=samples
-    out=call(tmp_path,'rotate',[a,b],{'angle':180})
-    with zipfile.ZipFile(out) as z:assert len(z.namelist())==2
+
+    a, b, _ = samples
+
+    out = call(
+        tmp_path,
+        'rotate',
+        [a, b],
+        {'angle':180}
+    )
+
+    with zipfile.ZipFile(out) as z:
+        assert len(z.namelist()) == 2
 
 
-def test_local_http_api(tmp_path,samples):
+def test_local_http_api(tmp_path, samples):
     from fastapi.testclient import TestClient
     from app import app
-    with TestClient(app,base_url='http://127.0.0.1:8765') as client:
-        assert client.get('/api/health').json()['tools']==18
-        forbidden=client.post('/api/run/merge')
-        assert forbidden.status_code==403
-        pdf=samples[0]
-        payload={'files':(pdf.name,pdf.read_bytes(),'application/pdf')}
-        r=client.post('/api/inspect',headers={'X-Paperlane-Local':'1'},files=payload)
-        assert r.status_code==200,r.text
-        assert r.json()['total']==4
-        r=client.post('/api/run/rotate',headers={'X-Paperlane-Local':'1'},
-                      files=payload,data={'options':'{"angle":90}'})
-        assert r.status_code==200,r.text
-        job=r.json()
-        download=client.get(job['download_url'])
-        assert download.status_code==200 and download.content.startswith(b'%PDF')
+
+    with TestClient(
+        app,
+        base_url='http://127.0.0.1:8765'
+    ) as client:
+        health = client.get('/api/health')
+        assert health.status_code == 200
+        assert health.json()['tools'] == 17
+
+        forbidden = client.post('/api/run/merge')
+        assert forbidden.status_code == 403
+
+        pdf = samples[0]
+        payload = {
+            'files': (
+                pdf.name,
+                pdf.read_bytes(),
+                'application/pdf'
+            )
+        }
+
+        r = client.post(
+            '/api/inspect',
+            headers={
+                'X-Paperlane-Local':'1'
+            },
+            files=payload
+        )
+
+        assert r.status_code == 200, r.text
+        assert r.json()['total'] == 4
+
+        r = client.post(
+            '/api/run/rotate',
+            headers={
+                'X-Paperlane-Local':'1'
+            },
+            files=payload,
+            data={
+                'options':'{"angle":90}'
+            }
+        )
+
+        assert r.status_code == 200, r.text
+
+        job = r.json()
+        download = client.get(
+            job['download_url']
+        )
+
+        assert download.status_code == 200
+        assert download.content.startswith(b'%PDF')
+
+
+def test_removed_scan_api(tmp_path, samples):
+    from fastapi.testclient import TestClient
+    from app import app
+
+    image = samples[2]
+
+    with TestClient(
+        app,
+        base_url='http://127.0.0.1:8765'
+    ) as client:
+        response = client.post(
+            '/api/run/scan-pdf',
+            headers={
+                'X-Paperlane-Local':'1'
+            },
+            files={
+                'files':(
+                    image.name,
+                    image.read_bytes(),
+                    'image/jpeg'
+                )
+            }
+        )
+
+        assert response.status_code == 404
 
 
 def test_office_html(tmp_path):
     from engine import find_libreoffice
-    if not find_libreoffice():pytest.skip('LibreOffice not installed')
-    src=tmp_path/'sample.html'
-    src.write_text('<html><body><h1>Local HTML</h1><p>A private report.</p></body></html>')
-    out=call(tmp_path,'html-pdf',[src])
-    with fitz.open(out) as d: assert d.page_count>=1
+
+    if not find_libreoffice():
+        pytest.skip('LibreOffice not installed')
+
+    src = tmp_path / 'sample.html'
+    src.write_text(
+        '<html><body><h1>Local HTML</h1>'
+        '<p>A private report.</p></body></html>'
+    )
+
+    out = call(
+        tmp_path,
+        'html-pdf',
+        [src]
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count >= 1
 
 
 def test_office_formats(tmp_path):
     from engine import find_libreoffice
-    if not find_libreoffice():pytest.skip('LibreOffice not installed')
-    import docx,pptx,openpyxl
-    word=tmp_path/'sample.docx'
-    d=docx.Document();d.add_paragraph('Offline private Word content');d.save(word)
-    presentation=tmp_path/'sample.pptx'
-    p=pptx.Presentation();slide=p.slides.add_slide(p.slide_layouts[5]);slide.shapes.title.text='Offline PPT';p.save(presentation)
-    spreadsheet=tmp_path/'sample.xlsx'
-    w=openpyxl.Workbook();w.active['A1']='Local Excel';w.save(spreadsheet)
-    for tool,path in [('word-pdf',word),('powerpoint-pdf',presentation),('excel-pdf',spreadsheet)]:
-        out=call(tmp_path,tool,[path])
-        with fitz.open(out) as result:assert result.page_count>=1
+
+    if not find_libreoffice():
+        pytest.skip('LibreOffice not installed')
+
+    import docx
+    import pptx
+    import openpyxl
+
+    word = tmp_path / 'sample.docx'
+    d = docx.Document()
+    d.add_paragraph(
+        'Offline private Word content'
+    )
+    d.save(word)
+
+    presentation = tmp_path / 'sample.pptx'
+    p = pptx.Presentation()
+    slide = p.slides.add_slide(
+        p.slide_layouts[5]
+    )
+    slide.shapes.title.text = 'Offline PPT'
+    p.save(presentation)
+
+    spreadsheet = tmp_path / 'sample.xlsx'
+    w = openpyxl.Workbook()
+    w.active['A1'] = 'Local Excel'
+    w.save(spreadsheet)
+
+    for tool, path in [
+        ('word-pdf', word),
+        ('powerpoint-pdf', presentation),
+        ('excel-pdf', spreadsheet)
+    ]:
+        out = call(
+            tmp_path,
+            tool,
+            [path]
+        )
+
+        with fitz.open(out) as result:
+            assert result.page_count >= 1
 
 
-def test_organize_multiple_sources_reorder_rotate_delete(tmp_path,samples):
-    a,b,_=samples
-    opts={'pages':[{'file':1,'i':0,'rot':90}, {'file':0,'i':3,'rot':0},
-                   {'file':0,'i':0,'rot':180}]}
-    out=call(tmp_path,'organize',[a,b],opts)
+def test_organize_multiple_sources_reorder_rotate_delete(
+    tmp_path, samples
+):
+    a, b, _ = samples
+
+    opts = {
+        'pages': [
+            {'file':1, 'i':0, 'rot':90},
+            {'file':0, 'i':3, 'rot':0},
+            {'file':0, 'i':0, 'rot':180}
+        ]
+    }
+
+    out = call(
+        tmp_path,
+        'organize',
+        [a, b],
+        opts
+    )
+
     with fitz.open(out) as d:
-        assert d.page_count==3
+        assert d.page_count == 3
         assert 'Another PDF' in d[0].get_text()
-        assert d[0].rotation==90
+        assert d[0].rotation == 90
         assert 'page 4' in d[1].get_text()
-        assert d[2].rotation==180
+        assert d[2].rotation == 180
 
 
-def test_extract_blank_is_all_pages(tmp_path,samples):
-    out=call(tmp_path,'extract',[samples[0]],{'ranges':''})
-    with fitz.open(out) as d:assert d.page_count==4
+def test_extract_blank_is_all_pages(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'extract',
+        [samples[0]],
+        {'ranges':''}
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 4
 
 
-def test_invalid_organize_sources(tmp_path,samples):
-    a,b,_=samples
+def test_invalid_organize_sources(tmp_path, samples):
+    a, b, _ = samples
+
     with pytest.raises(ToolError):
-        call(tmp_path,'organize',[a,b],{'pages':[{'file':2,'i':0,'rot':0}]})
+        call(
+            tmp_path,
+            'organize',
+            [a, b],
+            {
+                'pages': [
+                    {'file':2, 'i':0, 'rot':0}
+                ]
+            }
+        )
+
     with pytest.raises(ToolError):
-        call(tmp_path,'organize',[a,b],{'pages':[{'file':0,'i':0,'rot':0},{'file':0,'i':0,'rot':0}]})
+        call(
+            tmp_path,
+            'organize',
+            [a, b],
+            {
+                'pages': [
+                    {'file':0, 'i':0, 'rot':0},
+                    {'file':0, 'i':0, 'rot':0}
+                ]
+            }
+        )
 
 
-def test_one_pdf_only_api(tmp_path,samples):
+def test_one_pdf_only_api(tmp_path, samples):
     from fastapi.testclient import TestClient
     from app import app
-    a,b,_=samples
-    with TestClient(app,base_url='http://127.0.0.1:8765') as client:
-        files=[('files',(x.name,x.read_bytes(),'application/pdf')) for x in (a,b)]
-        for tool in ('split','remove','extract'):
-            r=client.post('/api/run/'+tool,headers={'X-Paperlane-Local':'1'},files=files,
-                          data={'options':'{"ranges":"1"}'})
-            assert r.status_code==400
+
+    a, b, _ = samples
+
+    with TestClient(
+        app,
+        base_url='http://127.0.0.1:8765'
+    ) as client:
+        files = [
+            (
+                'files',
+                (
+                    x.name,
+                    x.read_bytes(),
+                    'application/pdf'
+                )
+            )
+            for x in (a, b)
+        ]
+
+        for tool in (
+            'split',
+            'remove',
+            'extract'
+        ):
+            r = client.post(
+                '/api/run/' + tool,
+                headers={
+                    'X-Paperlane-Local':'1'
+                },
+                files=files,
+                data={
+                    'options':'{"ranges":"1"}'
+                }
+            )
+
+            assert r.status_code == 400
             assert 'exactly one' in r.json()['error']
 
 
-def test_conversion_prefers_libreoffice(tmp_path, monkeypatch):
+def test_conversion_prefers_libreoffice(
+    tmp_path, monkeypatch
+):
     import conversion
+
     src = tmp_path / 'document.docx'
     src.write_bytes(b'test')
     output = tmp_path / 'document.pdf'
+
     called = []
-    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: '/fake/soffice')
+
+    monkeypatch.setattr(
+        conversion,
+        'find_libreoffice',
+        lambda:'/fake/soffice'
+    )
+
     def fake_lo(src, dest, temp, executable):
         called.append('libreoffice')
         dest.write_bytes(b'%PDF-1.7')
-    monkeypatch.setattr(conversion, '_libreoffice_pdf', fake_lo)
-    monkeypatch.setattr(conversion, '_microsoft_pdf', lambda *args: called.append('office'))
-    assert conversion.convert_to_pdf(src, output, tmp_path, 'word-pdf') == 'LibreOffice'
+
+    monkeypatch.setattr(
+        conversion,
+        '_libreoffice_pdf',
+        fake_lo
+    )
+
+    monkeypatch.setattr(
+        conversion,
+        '_microsoft_pdf',
+        lambda *args:called.append('office')
+    )
+
+    assert conversion.convert_to_pdf(
+        src,
+        output,
+        tmp_path,
+        'word-pdf'
+    ) == 'LibreOffice'
+
     assert called == ['libreoffice']
 
 
-@pytest.mark.parametrize('tool', ['word-pdf', 'powerpoint-pdf', 'excel-pdf'])
-def test_conversion_microsoft_fallback(tmp_path, monkeypatch, tool):
+@pytest.mark.parametrize(
+    'tool',
+    [
+        'word-pdf',
+        'powerpoint-pdf',
+        'excel-pdf'
+    ]
+)
+def test_conversion_microsoft_fallback(
+    tmp_path, monkeypatch, tool
+):
     import conversion
-    src = tmp_path / {'word-pdf': 'file.docx', 'powerpoint-pdf': 'file.pptx',
-                      'excel-pdf': 'file.xlsx'}[tool]
+
+    src = tmp_path / {
+        'word-pdf':'file.docx',
+        'powerpoint-pdf':'file.pptx',
+        'excel-pdf':'file.xlsx'
+    }[tool]
+
     src.write_bytes(b'test')
     output = tmp_path / 'output.pdf'
     called = []
-    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: None)
+
+    monkeypatch.setattr(
+        conversion,
+        'find_libreoffice',
+        lambda:None
+    )
+
     def fake_microsoft(source, dest, kind):
         called.append(kind)
         dest.write_bytes(b'%PDF-1.7')
-    monkeypatch.setattr(conversion, '_microsoft_pdf', fake_microsoft)
-    assert conversion.convert_to_pdf(src, output, tmp_path, tool) == 'Microsoft Office'
+
+    monkeypatch.setattr(
+        conversion,
+        '_microsoft_pdf',
+        fake_microsoft
+    )
+
+    assert conversion.convert_to_pdf(
+        src,
+        output,
+        tmp_path,
+        tool
+    ) == 'Microsoft Office'
+
     assert called == [tool]
 
 
-def test_conversion_falls_back_after_libreoffice_failure(tmp_path, monkeypatch):
+def test_conversion_falls_back_after_libreoffice_failure(
+    tmp_path, monkeypatch
+):
     import conversion
+
     src = tmp_path / 'file.docx'
     src.write_bytes(b'test')
     output = tmp_path / 'output.pdf'
-    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: '/fake/soffice')
+
+    monkeypatch.setattr(
+        conversion,
+        'find_libreoffice',
+        lambda:'/fake/soffice'
+    )
+
     def failing_lo(source, dest, temp, command):
         dest.write_bytes(b'partial')
-        raise conversion.ConversionError('LibreOffice failed')
-    monkeypatch.setattr(conversion, '_libreoffice_pdf', failing_lo)
+        raise conversion.ConversionError(
+            'LibreOffice failed'
+        )
+
+    monkeypatch.setattr(
+        conversion,
+        '_libreoffice_pdf',
+        failing_lo
+    )
+
     def fake_ms(source, dest, kind):
         assert not dest.exists()
         dest.write_bytes(b'%PDF-1.7')
-    monkeypatch.setattr(conversion, '_microsoft_pdf', fake_ms)
-    assert conversion.convert_to_pdf(src, output, tmp_path, 'word-pdf') == 'Microsoft Office'
+
+    monkeypatch.setattr(
+        conversion,
+        '_microsoft_pdf',
+        fake_ms
+    )
+
+    assert conversion.convert_to_pdf(
+        src,
+        output,
+        tmp_path,
+        'word-pdf'
+    ) == 'Microsoft Office'
 
 
-def test_conversion_html_chromium_fallback(tmp_path, monkeypatch):
+def test_conversion_html_chromium_fallback(
+    tmp_path, monkeypatch
+):
     import conversion
+
     src = tmp_path / 'file.html'
     src.write_text('<h1>Local</h1>')
     output = tmp_path / 'file.pdf'
-    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: None)
+
+    monkeypatch.setattr(
+        conversion,
+        'find_libreoffice',
+        lambda:None
+    )
+
     def fake_chromium(source, dest):
         dest.write_bytes(b'%PDF-1.7')
-    monkeypatch.setattr(conversion, '_chromium_html_pdf', fake_chromium)
-    assert conversion.convert_to_pdf(src, output, tmp_path, 'html-pdf') == 'Chromium'
+
+    monkeypatch.setattr(
+        conversion,
+        '_chromium_html_pdf',
+        fake_chromium
+    )
+
+    assert conversion.convert_to_pdf(
+        src,
+        output,
+        tmp_path,
+        'html-pdf'
+    ) == 'Chromium'
 
 
-def test_conversion_both_engines_fail(tmp_path, monkeypatch):
+def test_conversion_both_engines_fail(
+    tmp_path, monkeypatch
+):
     import conversion
+
     src = tmp_path / 'file.docx'
     src.write_bytes(b'test')
-    monkeypatch.setattr(conversion, 'find_libreoffice', lambda: None)
+
+    monkeypatch.setattr(
+        conversion,
+        'find_libreoffice',
+        lambda:None
+    )
+
     def failing_ms(*args):
-        raise conversion.ConversionError('Office not available')
-    monkeypatch.setattr(conversion, '_microsoft_pdf', failing_ms)
-    with pytest.raises(conversion.ConversionError, match='Office not available'):
-        conversion.convert_to_pdf(src, tmp_path / 'out.pdf', tmp_path, 'word-pdf')
+        raise conversion.ConversionError(
+            'Office not available'
+        )
+
+    monkeypatch.setattr(
+        conversion,
+        '_microsoft_pdf',
+        failing_ms
+    )
+
+    with pytest.raises(
+        conversion.ConversionError,
+        match='Office not available'
+    ):
+        conversion.convert_to_pdf(
+            src,
+            tmp_path / 'out.pdf',
+            tmp_path,
+            'word-pdf'
+        )
 
 
-def test_rotate_individual_directions(tmp_path,samples):
-    out=call(tmp_path,'rotate',[samples[0]],{'page_rotations':[90,270,0,180]})
+def test_rotate_individual_directions(
+    tmp_path, samples
+):
+    out = call(
+        tmp_path,
+        'rotate',
+        [samples[0]],
+        {
+            'page_rotations':[
+                90, 270, 0, 180
+            ]
+        }
+    )
+
     with fitz.open(out) as doc:
-        assert [p.rotation for p in doc] == [90,270,0,180]
+        assert [
+            p.rotation for p in doc
+        ] == [90, 270, 0, 180]
 
 
-def test_rotate_rejects_invalid_per_page(tmp_path,samples):
+def test_rotate_rejects_invalid_per_page(
+    tmp_path, samples
+):
     with pytest.raises(ToolError):
-        call(tmp_path,'rotate',[samples[0]],{'page_rotations':[90,0]})
+        call(
+            tmp_path,
+            'rotate',
+            [samples[0]],
+            {
+                'page_rotations':[
+                    90, 0
+                ]
+            }
+        )
+
     with pytest.raises(ToolError):
-        call(tmp_path,'rotate',[samples[0]],{'page_rotations':[90,0,0,45]})
+        call(
+            tmp_path,
+            'rotate',
+            [samples[0]],
+            {
+                'page_rotations':[
+                    90, 0, 0, 45
+                ]
+            }
+        )
 
 
 def test_crop_removed():
     assert 'crop' not in ALL_TOOLS
 
 
-def test_progress_callback(tmp_path,samples):
-    events=[]
-    destination=tmp_path/'progress_job'
+def test_progress_callback(tmp_path, samples):
+    events = []
+
+    destination = tmp_path / 'progress_job'
     destination.mkdir()
-    result,_=process('rotate',[samples[0]],['source.pdf'],{'page_rotations':[90,0,270,0]},destination,lambda p,m:events.append((p,m)))
+
+    result, _ = process(
+        'rotate',
+        [samples[0]],
+        ['source.pdf'],
+        {
+            'page_rotations':[
+                90, 0, 270, 0
+            ]
+        },
+        destination,
+        lambda p,m:events.append((p,m))
+    )
+
     assert result.is_file()
-    assert events and events[-1][0]==99
-    assert all(0<=p<=99 for p,_ in events)
+    assert events
+    assert events[-1][0] == 99
+
+    assert all(
+        0 <= p <= 99
+        for p, _ in events
+    )
