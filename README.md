@@ -88,6 +88,6 @@ python app.py
 
 ## 📌 Project
 
-Developed by [Vyshnav Reddy Pinreddy](https://github.com/VyshnavReddyPinreddy).
+Built with ChatGPT, maintained by [Vyshnav Reddy Pinreddy](https://github.com/VyshnavReddyPinreddy).
 
 Feedback, bug reports, and contributions are welcome through [GitHub Issues](https://github.com/VyshnavReddyPinreddy/paperlane-local-pdf/issues).
