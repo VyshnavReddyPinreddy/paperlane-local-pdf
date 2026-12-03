@@ -1,29 +1,30 @@
 # 📄 Paperlane
 
-**Simple, private PDF tools that work on your computer.**
+**Your everyday PDF toolkit, running locally on your computer.**
 
-Paperlane helps you organize, convert, edit, compress, and protect PDF files — all in one place.
+Paperlane is a free Windows application for organizing, converting, editing, compressing, and protecting PDF files.
 
-No accounts, subscriptions, cloud uploads, or daily limits.
+No accounts, subscriptions, cloud uploads, or daily usage limits.
 
 ## 📥 Download & Install
 
-**Windows 10 / 11**
+**Windows 10/11 (64-bit)**
 
-1. Go to the [Paperlane Releases](https://github.com/VyshnavReddyPinreddy/paperlane-local-pdf/releases) page.
-2. Download **`Paperlane-Setup.exe`** from the latest available application release.
-3. Run the installer and follow the installation steps.
-4. Open **Paperlane** from your desktop or Start Menu.
+### [⬇ Download Paperlane-Setup.exe](https://github.com/VyshnavReddyPinreddy/paperlane-local-pdf/releases/latest/download/Paperlane-Setup.exe)
 
-Paperlane will automatically open in your default browser and run locally in the background.
+1. Download **Paperlane-Setup.exe** from the link above.
+2. Run the installer.
+3. Open Paperlane from the Start Menu or desktop shortcut.
 
-**You don't need to install Python, VS Code, or any other development tools.**
+Paperlane opens automatically in your default browser, with the processing engine running silently in the background.
 
-> **Note:** The Windows installer will be available once the desktop application is built, tested, and published as a GitHub Release.
+**No Python, VS Code, or additional development tools required.**
+
+You can also visit [GitHub Releases](https://github.com/VyshnavReddyPinreddy/paperlane-local-pdf/releases) to view release notes and previous versions.
 
 ## 🛠️ Available Tools
 
-Paperlane currently offers **17 PDF tools**.
+Paperlane includes **17 PDF tools**.
 
 | Category | Tools |
 |---|---|
@@ -34,37 +35,38 @@ Paperlane currently offers **17 PDF tools**.
 | Edit PDF | Rotate PDF, Add Page Numbers, Add Watermark |
 | PDF Security | Unlock PDF, Protect PDF |
 
-### Additional Features
+### Features
 
-- **Drag and drop:** Easily add files to Paperlane.
-- **File previews:** View PDF pages and selected images before processing.
-- **Reordering:** Drag PDFs to change their merge order, or images to change their order in the resulting PDF.
-- **Page organization:** Rearrange, rotate, and remove individual PDF pages.
-- **Batch processing:** Process multiple files with supported tools.
-- **Local processing:** Documents remain on your computer.
-- **No artificial limits:** No daily usage limits or file-count quotas.
+- **Drag-and-drop files:** Add documents easily.
+- **File previews:** See PDFs and images before processing.
+- **Drag to reorder:** Change the order of PDFs before merging or images before conversion.
+- **Page editing:** Rearrange, rotate, or remove individual pages.
+- **Batch operations:** Work with multiple files using supported tools.
+- **Local processing:** Your documents stay on your computer.
+- **No artificial limits:** No file-count quotas or daily restrictions.
 
-## 🔒 Privacy
+## 🔒 Privacy & Requirements
 
-Your files are processed locally using Paperlane's PDF engine.
+Paperlane runs entirely on your computer using a local processing engine.
 
-- No account or sign-in required.
-- No files uploaded to cloud servers.
-- No internet connection required for normal PDF operations.
-- Temporary processing files are cleaned up automatically during normal operation.
+- No account or internet connection required for normal PDF processing.
+- No files uploaded to external servers.
+- Temporary processing files are cleaned up during normal operation.
 
-**Note:** Word, Excel, PowerPoint, and HTML conversions may require compatible software such as LibreOffice, Microsoft Office, or a supported browser installed on your computer.
+**System requirement:** Windows 10/11 (64-bit).
+
+**Note:** Word, Excel, PowerPoint, and HTML conversions may require compatible local software such as LibreOffice, Microsoft Office, or a supported browser.
 
 ## 💻 For Developers
 
-Paperlane is built using:
+Paperlane is built with:
 
 - **Backend:** Python, FastAPI, PyMuPDF, Pillow
 - **Frontend:** HTML, CSS, JavaScript
-- **Windows packaging:** PyInstaller
-- **Installer:** Inno Setup
+- **Executable packaging:** PyInstaller
+- **Windows installer:** Inno Setup
 
-To run Paperlane from source:
+To run the application from source:
 
 ```bash
 git clone https://github.com/VyshnavReddyPinreddy/paperlane-local-pdf.git
@@ -75,19 +77,23 @@ python -m venv .venv
 
 Activate the environment on Windows:
 
-```bash
+```cmd
 .venv\Scripts\activate
 ```
 
-Install dependencies and launch:
+Install dependencies and run:
 
 ```bash
 pip install -r requirements.txt
 python app.py
 ```
 
-## 📌 Project
+The Windows installer is built using `Paperlane.iss`, with the packaged application generated by PyInstaller.
+
+The source-based web version is maintained on the [main branch](https://github.com/VyshnavReddyPinreddy/paperlane-local-pdf/tree/main).
+
+## 📌 About
 
 Built with ChatGPT, maintained by [Vyshnav Reddy Pinreddy](https://github.com/VyshnavReddyPinreddy).
 
-Feedback, bug reports, and contributions are welcome through [GitHub Issues](https://github.com/VyshnavReddyPinreddy/paperlane-local-pdf/issues).
+Suggestions, contributions, and bug reports are welcome through [GitHub Issues](https://github.com/VyshnavReddyPinreddy/paperlane-local-pdf/issues).
