@@ -1,3 +1,4 @@
+
 # Python environments and generated files
 .venv/
 venv/
@@ -27,6 +28,10 @@ temp/
 .DS_Store
 Thumbs.db
 
-# Build outputs
+# PyInstaller intermediate and output directories
 build/
 dist/
+*.spec
+
+# Compiled Windows installers
+installer-output/
