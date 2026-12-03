@@ -6,3 +6,5 @@ Pillow>=10,<13
 pywin32>=306; sys_platform == "win32"
 playwright>=1.48,<2
 httpx
+pywebview>=5,<7
+pyinstaller>=6,<7
