@@ -99,7 +99,7 @@ def check_inputs(tool, uploads):
             raise ToolError(f'{f.filename or "Unnamed file"} is not supported. Allowed: {", ".join(sorted(exts))}')
     if tool == 'merge' and len(uploads) < 2:
         raise ToolError('Select at least two PDF files to merge.')
-    if tool in ('split','remove','extract','crop') and len(uploads) != 1:
+    if tool in ('split','remove','extract','crop','pdf-text') and len(uploads) != 1:
         raise ToolError(f'{tool.title()} PDF accepts exactly one PDF. Select one file.')
 
 
@@ -192,7 +192,7 @@ async def download(token: str):
         raise HTTPException(status_code=404,detail='Download expired. Process the files again.')
     path,_,filename,_=data
     return FileResponse(path,filename=filename,media_type=(
-        'application/zip' if filename.lower().endswith('.zip') else 'application/pdf'
+        'text/plain; charset=utf-8' if filename.lower().endswith('.txt') else 'application/zip' if filename.lower().endswith('.zip') else 'application/pdf'
         if filename.lower().endswith('.pdf') else 'application/octet-stream'))
 
 

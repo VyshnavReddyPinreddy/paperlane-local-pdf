@@ -6,6 +6,7 @@ const icons = {
   split:'<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M8 8l11 11M14 12l5-5M8 16l3-3"/>',
   remove:'<path d="M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h4M9 12l6 6M15 12l-6 6"/>',
   crop:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 2v5H2M15 22v-5h7"/>',
+  text:'<path d="M5 4h14M12 4v16M7 20h10M8 9h8"/>',
   extract:'<rect x="4" y="4" width="11" height="15" rx="2"/><path d="M9 9h11v12H9M12 14h5M14.5 11.5v5"/>',
   organize:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7M17.5 14v7"/>',
   scan:'<path d="M4 8V5a2 2 0 0 1 2-2h3M15 3h3a2 2 0 0 1 2 2v3M20 16v3a2 2 0 0 1-2 2h-3M9 21H6a2 2 0 0 1-2-2v-3M3 12h18M8 16h8"/>',
@@ -41,6 +42,7 @@ const categories = [
     ['excel-pdf','Excel to PDF','Convert spreadsheets to PDF.','spreadsheet'],
     ['html-pdf','HTML to PDF','Convert an HTML file to PDF.','html']]},
   {name:'Convert from PDF', slug:'from-pdf', color:'violet', items:[
+    ['pdf-text','PDF to Text','Extract text and use OCR for scanned PDFs.','text'],
     ['pdf-jpg','PDF to JPG','Export each PDF page as a JPG.','image']]},
   {name:'Edit PDF', slug:'edit', color:'cyan', items:[
     ['crop','Crop PDF','Adjust the visible area of PDF pages.','crop'],
@@ -53,7 +55,7 @@ const categories = [
 ];
 
 const tools = Object.fromEntries(categories.flatMap(c=>c.items.map(([id,title,description,icon]) => [id,{id,title,description,icon,category:c.name,color:c.color}])));
-const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','crop','rotate','page-numbers','watermark','unlock','protect']);
+const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','pdf-text','crop','rotate','page-numbers','watermark','unlock','protect']);
 const officeTools = new Set(['word-pdf','powerpoint-pdf','excel-pdf','html-pdf']);
 const imageTools = new Set(['jpg-pdf','scan-pdf']);
 const acceptMap = {'word-pdf':'.doc,.docx,.odt,.rtf','powerpoint-pdf':'.ppt,.pptx,.odp','excel-pdf':'.xls,.xlsx,.ods,.csv','html-pdf':'.html,.htm','jpg-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff','scan-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff'};
@@ -158,6 +160,17 @@ function toolOptions(id){
     case 'scan-pdf':
       s=selection('Page size','size',[['a4','A4'],['letter','US Letter'],['original','Match image dimensions']],'a4')+selection('Image processing','effect',[['color','Keep original colors'],['grayscale','Grayscale'],['document','High contrast grayscale']],'document')+number('Margin (points)','margin',16,0,80)+'<div class="setting-note">Add photos or scanned image files, or use Take photo on a supported device. Physical scanner control is not included.</div>';
       break;
+    case 'pdf-text':
+      s=selection('Text extraction','text_mode',[
+        ['ocr','Read all text, including text in images'],
+        ['direct','Selectable PDF text only (faster)']
+      ],'ocr')+
+      selection('Save extracted text as','text_output',[
+        ['clipboard','Copy to clipboard'],
+        ['download','Download TXT file']
+      ],'clipboard')+
+      '<div class="setting-note">The first option recognizes visible English text on every page using OCR. The faster option extracts existing selectable text only; text inside images is not detected. Processing stays on your device.</div>';
+      break;
     case 'pdf-jpg':
       s=selection('Export resolution','dpi',[['96','96 DPI — quick preview'],['150','150 DPI — balanced'],['200','200 DPI — higher detail'],['300','300 DPI — print quality']],'150')+'<div class="setting-note">Every page is exported as a JPG. Multiple images are downloaded together as a ZIP.</div>';
       break;
@@ -196,7 +209,7 @@ function applyVisibility(){
   });
 }
 
-const singleFileTools = new Set(['split','remove','extract','rotate','crop']);
+const singleFileTools = new Set(['split','remove','extract','rotate','crop','pdf-text']);
 const previewTools = new Set(['organize','remove','extract','rotate','crop']);
 
 function openTool(id){
@@ -231,6 +244,7 @@ function openTool(id){
   $('alertBox').hidden=true;
   $('successBox').hidden=true;
   if(id==='extract')$('restorePages').textContent='Clear selection';
+  resetTextResult();
   state.cropRect=null;
   state.cropSharedRect=null;
   state.cropRects={};
@@ -268,6 +282,7 @@ function addFiles(list){
   if(!state.tool||state.working)return;
   const all=Array.from(list).filter(f=>f instanceof File);
   const good=all.filter(allowed);
+  if(state.tool==='pdf-text'&&good.length)resetTextResult();
   if(good.length!==all.length)showError(`${all.length-good.length} unsupported file(s) were skipped.`);
   else $('alertBox').hidden=true;
   if(singleFileTools.has(state.tool)){
@@ -403,6 +418,7 @@ async function run(){
   const data=new FormData();
   for(const file of state.files)data.append('files',file,file.name);
   const opts=options();
+  if(state.tool==='pdf-text')resetTextResult();
   if(state.tool==='organize'){
     if(state.previewBusy||!state.previewComplete){
       showError('Wait until all page previews have finished loading.');
@@ -540,6 +556,31 @@ async function run(){
     });
     setProgress(100,'File ready for download');
     state.latestDownload=result.download_url;
+    if(state.tool==='pdf-text'){
+      const textResponse=await fetch(result.download_url,{cache:'no-store'});
+      if(!textResponse.ok)throw new Error('Could not load extracted text.');
+      const extracted=await textResponse.text();
+      showTextResult(extracted,result.download_url);
+      $('successBox').hidden=false;
+      if(opts.text_output==='clipboard'){
+        try{
+          await navigator.clipboard.writeText(extracted);
+          $('successBox').textContent='Extracted text copied to clipboard. You can also download the TXT file below.';
+        }catch(error){
+          $('successBox').hidden=true;
+          showError('Text extraction succeeded, but automatic clipboard access was denied. Use the Copy all button below.');
+        }
+      }else{
+        const a=document.createElement('a');
+        a.href=result.download_url;
+        a.download=result.filename;
+        document.body.append(a);
+        a.click();
+        a.remove();
+        $('successBox').textContent='Extracted text is ready. Your TXT download has started. You can also copy it below.';
+      }
+      return;
+    }
     const a=document.createElement('a');
     a.href=result.download_url;
     a.download=result.filename;
@@ -1246,6 +1287,55 @@ async function refreshCropEditor(){
 }
 
 
+function ensureTextResult(){
+  let panel=$('textResult');
+  if(panel)return panel;
+  panel=document.createElement('section');
+  panel.id='textResult';
+  panel.className='text-result-panel';
+  panel.hidden=true;
+  panel.innerHTML=`
+    <div class="text-result-heading">
+      <strong>Extracted text</strong>
+      <div class="text-result-buttons">
+        <button id="textCopy" type="button" class="outline-small">Copy all</button>
+        <a id="textDownload" class="outline-small" href="#">Download TXT</a>
+      </div>
+    </div>
+    <textarea id="textContent" readonly spellcheck="false" aria-label="Extracted text"></textarea>
+    <p id="textResultInfo" class="muted-sm"></p>`;
+  $('fileList').insertAdjacentElement('afterend',panel);
+  $('textCopy').addEventListener('click',async()=>{
+    try{
+      await navigator.clipboard.writeText($('textContent').value);
+      $('textCopy').textContent='Copied!';
+    }catch(error){
+      showError('Clipboard permission denied. Select the text and copy manually.');
+    }
+  });
+  return panel;
+}
+
+function resetTextResult(){
+  const panel=$('textResult');
+  if(!panel)return;
+  panel.hidden=true;
+  $('textContent').value='';
+  $('textCopy').textContent='Copy all';
+  $('textDownload').removeAttribute('href');
+}
+
+function showTextResult(text,url){
+  const panel=ensureTextResult();
+  panel.hidden=false;
+  $('textContent').value=text;
+  $('textDownload').href=url;
+  $('textResultInfo').textContent=text.trim()
+    ? `${text.length.toLocaleString()} characters extracted.`
+    : 'No text was detected in this PDF.';
+  panel.scrollIntoView({block:'nearest',behavior:'smooth'});
+}
+
 function main(){
   renderDashboard();
   filterTools();
@@ -1308,6 +1398,7 @@ function main(){
   $('cameraBtn').addEventListener('click',()=>$('cameraInput').click());
   $('clearFiles').addEventListener('click',()=>{
     state.files=[];
+    resetTextResult();
     state.removed.clear();
     resetOrganizer();
     renderFiles();

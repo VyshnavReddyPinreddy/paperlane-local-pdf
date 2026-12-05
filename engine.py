@@ -14,7 +14,7 @@ from PIL import Image, ImageOps
 
 PDF_TOOLS = {
     'merge', 'split', 'remove', 'extract', 'organize', 'compress',
-    'pdf-jpg', 'crop', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
+    'pdf-jpg', 'pdf-text', 'crop', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
 }
 
 IMAGE_TOOLS = {'jpg-pdf'}
@@ -1113,6 +1113,69 @@ def process(
                 10 + 70*i/len(inputs),
                 f'Converted document {i} of {len(inputs)}'
             )
+
+    elif tool == 'pdf-text':
+        if len(inputs) != 1:
+            raise ToolError('Choose exactly one PDF for text extraction.')
+
+        mode = str(opts.get('text_mode', 'auto'))
+        if mode not in ('auto', 'direct', 'ocr'):
+            raise ToolError('Invalid text extraction method.')
+
+        src = inputs[0]
+        lines = []
+        with get_pdf(src, str(opts.get('password',''))) as doc:
+            total = doc.page_count
+            for i, page in enumerate(doc):
+                raw = page.get_text('text', sort=True)
+                need_ocr = mode == 'ocr' or (mode == 'auto' and not raw.strip())
+                if need_ocr:
+                    # PyMuPDF includes its own Tesseract integration.
+                    # It only needs English recognition data.
+                    import os
+                    import sys
+                    bundle = Path(getattr(
+                        sys, '_MEIPASS', Path(__file__).resolve().parent
+                    ))
+                    candidates = [
+                        bundle / 'tessdata',
+                        Path(__file__).resolve().parent / 'tessdata',
+                    ]
+                    env_dir = os.environ.get('TESSDATA_PREFIX')
+                    if env_dir:
+                        candidates.append(Path(env_dir))
+                    candidates.extend([
+                        Path('C:/Program Files/Tesseract-OCR/tessdata'),
+                        Path('C:/Program Files (x86)/Tesseract-OCR/tessdata'),
+                        Path('/usr/share/tesseract-ocr/5/tessdata'),
+                        Path('/usr/share/tessdata'),
+                        Path('/opt/homebrew/share/tessdata'),
+                    ])
+                    tessdata = next((
+                        str(p) for p in candidates
+                        if (p / 'eng.traineddata').is_file()
+                    ), '')
+                    if not tessdata:
+                        raise ToolError(
+                            'English OCR model not found. The Paperlane '
+                            'tessdata/eng.traineddata asset is missing. '
+                            'Reinstall Paperlane with OCR assets, or '
+                            'restore the English OCR model.'
+                        )
+                    try:
+                        tp = page.get_textpage_ocr(
+                            flags=3, language='eng', dpi=300,
+                            full=True, tessdata=tessdata
+                        )
+                        raw = page.get_text('text', textpage=tp, sort=True)
+                    except Exception as ex:
+                        raise ToolError('OCR failed on page '+str(i+1)+': '+str(ex)) from ex
+                lines.append('--- Page '+str(i+1)+' ---\n'+raw.strip())
+                report(10+75*(i+1)/max(total,1),
+                       'Extracted page '+str(i+1)+' of '+str(total))
+        dest = outdir / (clean_stem(names[0])+'_text.txt')
+        dest.write_text('\n\n'.join(lines)+'\n',encoding='utf-8')
+        results.append(dest)
 
     elif tool == 'pdf-jpg':
         dpi = integer(

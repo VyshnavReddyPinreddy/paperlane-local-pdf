@@ -68,6 +68,7 @@
     split:'Split PDF',
     remove:'Remove Pages',
     extract:'Extract Pages',
+    'pdf-text':'Extract Text',
     crop:'Crop PDF',
     organize:'Organize PDF',
     compress:'Compress PDF',

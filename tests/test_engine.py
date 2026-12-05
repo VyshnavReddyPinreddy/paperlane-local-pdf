@@ -77,7 +77,7 @@ def call(tmp_path, tool, files, opts=None):
 
 
 def test_all_tools_present():
-    assert len(ALL_TOOLS) == 18
+    assert len(ALL_TOOLS) == 19
     assert 'jpg-pdf' in ALL_TOOLS
     assert 'scan-pdf' not in ALL_TOOLS
     assert 'crop' in ALL_TOOLS
@@ -356,6 +356,30 @@ def test_crop_invalid_page(tmp_path, samples):
         )
 
 
+
+def test_pdf_text_direct(tmp_path, samples):
+    output=call(tmp_path,'pdf-text',[samples[0]],{'text_mode':'direct'})
+    value=output.read_text(encoding='utf-8')
+    assert output.suffix == '.txt'
+    assert 'Unique source page 1' in value
+    assert 'Unique source page 4' in value
+    assert '--- Page 2 ---' in value
+
+
+def test_pdf_text_auto_extracts_existing_text(tmp_path, samples):
+    output = call(tmp_path, 'pdf-text', [samples[0]], {'text_mode': 'auto'})
+    assert 'Unique source page 3' in output.read_text(encoding='utf-8')
+
+
+def test_pdf_text_invalid_mode(tmp_path, samples):
+    with pytest.raises(ToolError,match='Invalid text extraction'):
+        call(tmp_path,'pdf-text',[samples[0]],{'text_mode':'wrong'})
+
+
+def test_pdf_text_requires_one_input(tmp_path,samples):
+    with pytest.raises(ToolError,match='exactly one'):
+        call(tmp_path,'pdf-text',[samples[0],samples[1]],{'text_mode':'direct'})
+
 def test_organize(tmp_path, samples):
     out = call(
         tmp_path,
@@ -581,7 +605,7 @@ def test_local_http_api(tmp_path, samples):
     ) as client:
         health = client.get('/api/health')
         assert health.status_code == 200
-        assert health.json()['tools'] == 18
+        assert health.json()['tools'] == 19
 
         forbidden = client.post('/api/run/merge')
         assert forbidden.status_code == 403

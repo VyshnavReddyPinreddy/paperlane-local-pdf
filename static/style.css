@@ -398,3 +398,13 @@
   background:#eef3ff;
 }
 
+
+/* PDF to Text results */
+.text-result-panel{margin-top:20px;border:1px solid #dfe5ed;background:#fff;border-radius:13px;padding:17px}
+.text-result-panel[hidden]{display:none!important}
+.text-result-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.text-result-heading strong{font-size:14px;color:#293a55}
+.text-result-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.text-result-buttons a{text-decoration:none;display:inline-flex;align-items:center}
+#textContent{display:block;width:100%;box-sizing:border-box;min-height:300px;max-height:560px;resize:vertical;padding:13px;border:1px solid #dbe3ee;border-radius:8px;background:#fafbfe;color:#293a55;font:12px/1.6 Consolas,monospace;white-space:pre-wrap}
+#textResultInfo{margin-top:10px}
