@@ -30,3 +30,6 @@ Thumbs.db
 # Build outputs
 build/
 dist/
+
+*.spec
+installer-output/
