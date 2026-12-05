@@ -374,12 +374,38 @@ function setProgress(percent,message){
   if(message)$('loadingSubtitle').textContent=message;
 }
 
+let activeJobId=null;
+let cancellationRequested=false;
+
+async function requestCancellation(){
+  if(!state.working||!activeJobId||cancellationRequested)return;
+  cancellationRequested=true;
+  const button=$('cancelOperationButton');
+  button.disabled=true;
+  $('loadingTitle').textContent='Cancelling operation...';
+  $('loadingSubtitle').textContent='Stopping safely. The current page may finish first.';
+  try{
+    const response=await fetch(`/api/cancel/${activeJobId}`,{
+      method:'POST',
+      headers:{'X-Paperlane-Local':'1'},
+      cache:'no-store'
+    });
+    if(!response.ok)throw new Error('Cancellation request failed.');
+  }catch(error){
+    cancellationRequested=false;
+    button.disabled=false;
+    $('loadingTitle').textContent='Still processing';
+    $('loadingSubtitle').textContent='Could not cancel. Click X to retry.';
+  }
+}
+
 function toggleLoading(show,title,subtitle){
   state.working=show;
   $('loadingOverlay').hidden=!show;
   $('loadingTitle').textContent=title||'Processing your files…';
   $('loadingSubtitle').textContent=subtitle||'Working entirely on your computer.';
   if(show)setProgress(0,'Preparing files…');
+  $('cancelOperationButton').disabled=false;
   renderFiles();
 }
 
@@ -528,6 +554,8 @@ async function run(){
   $('successBox').hidden=true;
   const bytes=crypto.getRandomValues(new Uint8Array(16));
   const jobId=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  activeJobId=jobId;
+  cancellationRequested=false;
   let uploadComplete=false;
   let shown=0;
   const poll=setInterval(async()=>{
@@ -537,7 +565,7 @@ async function run(){
       if(!r.ok)return;
       const status=await r.json();
       const next=Math.max(shown,status.percent||0);
-      if(next>shown){
+      if(next>shown&&!cancellationRequested){
         shown=next;
         setProgress(shown,status.message);
       }
@@ -554,6 +582,7 @@ async function run(){
         setProgress(shown,'Files received locally; processing…');
       }
     });
+    if(cancellationRequested)throw new Error('Operation cancelled.');
     setProgress(100,'File ready for download');
     state.latestDownload=result.download_url;
     if(state.tool==='pdf-text'){
@@ -590,9 +619,17 @@ async function run(){
     $('successBox').hidden=false;
     $('successBox').innerHTML=`Done. <strong>${escapeHtml(result.filename)}</strong> (${formatSize(result.bytes)}) is ready. <a id="againDownload" href="${escapeHtml(result.download_url)}">Download again</a>.`;
   }catch(err){
-    showError(err.message||'Unexpected local processing error.');
+    if(cancellationRequested||/operation cancel(?:led|ed)/i.test(err.message||'')){
+      $('alertBox').textContent='Operation cancelled. No completed output was downloaded.';
+      $('alertBox').hidden=false;
+      $('successBox').hidden=true;
+    }else{
+      showError(err.message||'Unexpected local processing error.');
+    }
   }finally{
     clearInterval(poll);
+    activeJobId=null;
+    cancellationRequested=false;
     toggleLoading(false);
   }
 }
@@ -1424,6 +1461,7 @@ function main(){
   $('loadMore').addEventListener('click',()=>loadPreview(true));
   $('loadAll').addEventListener('click',loadAllPages);
   $('runButton').addEventListener('click',run);
+  $('cancelOperationButton').addEventListener('click',requestCancellation);
   $('settingsForm').addEventListener('change',e=>{
     if(e.target.name==='rotate_mode'){
       $('pageOrganizer').hidden=state.tool==='rotate'&&e.target.value==='bulk';

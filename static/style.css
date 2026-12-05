@@ -408,3 +408,21 @@
 .text-result-buttons a{text-decoration:none;display:inline-flex;align-items:center}
 #textContent{display:block;width:100%;box-sizing:border-box;min-height:300px;max-height:560px;resize:vertical;padding:13px;border:1px solid #dbe3ee;border-radius:8px;background:#fafbfe;color:#293a55;font:12px/1.6 Consolas,monospace;white-space:pre-wrap}
 #textResultInfo{margin-top:10px}
+
+
+/* Cancel current background processing job (not merely the overlay). */
+.loading-card{position:relative}
+.cancel-operation-x{
+  position:absolute;top:13px;right:14px;
+  display:grid;place-items:center;
+  width:34px;height:34px;padding:0;
+  border:1px solid transparent;border-radius:9px;
+  background:transparent;color:#778397;
+  font-size:26px;font-weight:400;line-height:1;
+  transition:background .15s,color .15s,border-color .15s;
+}
+.cancel-operation-x:hover,.cancel-operation-x:focus-visible{
+  background:#fff0f1;border-color:#f0ccd0;color:#b94050;
+  outline:0;
+}
+.cancel-operation-x:disabled{opacity:.45;cursor:wait}

@@ -595,6 +595,41 @@ def test_batch(tmp_path, samples):
         assert len(z.namelist()) == 2
 
 
+def test_cancel_operation_api(tmp_path, samples):
+    from fastapi.testclient import TestClient
+    from app import app
+
+    job_id = 'b' * 32
+    with TestClient(app,base_url='http://127.0.0.1:8765') as client:
+        bad = client.post(
+            '/api/cancel/invalid',
+            headers={'X-Paperlane-Local':'1'}
+        )
+        assert bad.status_code == 404
+
+        cancel = client.post(
+            '/api/cancel/' + job_id,
+            headers={'X-Paperlane-Local':'1'}
+        )
+        assert cancel.status_code == 200
+        assert cancel.json()['ok'] is True
+
+        source = samples[0]
+        response = client.post(
+            '/api/run/pdf-text',
+            headers={
+                'X-Paperlane-Local':'1',
+                'X-Paperlane-Job':job_id
+            },
+            files={'files':(
+                source.name,source.read_bytes(),'application/pdf'
+            )},
+            data={'options':'{"text_mode":"direct"}'}
+        )
+        assert response.status_code == 400
+        assert response.json()['error'] == 'Operation cancelled.'
+
+
 def test_local_http_api(tmp_path, samples):
     from fastapi.testclient import TestClient
     from app import app

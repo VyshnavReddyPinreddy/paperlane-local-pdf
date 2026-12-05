@@ -34,6 +34,7 @@ app.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
 _jobs: dict[str,tuple[Path,Path,str,float]] = {}
 _lock = threading.Lock()
 _progress: dict[str,dict] = {}
+_cancelled: dict[str,float] = {}
 TTL = 3600
 
 
@@ -133,12 +134,20 @@ async def run_tool(tool: str, request: Request):
     progress_id=request.headers.get('X-Paperlane-Job', '')
     if not re.fullmatch(r'[a-f0-9]{32}',progress_id):
         progress_id=''
-    def progress(pct, message):
+    def progress(pct, message, check_cancel=True):
         if progress_id:
             with _lock:
-                _progress[progress_id]={'percent':int(pct),'message':message,'updated':time.time()}
-    progress(1,'Receiving local files')
+                cancelled = progress_id in _cancelled
+                if not cancelled or not check_cancel:
+                    _progress[progress_id] = {
+                        'percent':int(pct), 'message':message, 'updated':time.time()
+                    }
+            if cancelled and check_cancel:
+                raise ToolError('Operation cancelled.')
+    # Put the first report inside try; pre-registered cancellations are
+    # checked after receiving input, so the temporary folder is cleaned.
     try:
+        progress(1,'Receiving local files',check_cancel=False)
         form,uploads=await uploaded_parts(request)
         if not uploads:
             raise ToolError('Choose your files first.')
@@ -160,15 +169,35 @@ async def run_tool(tool: str, request: Request):
         return {'ok':True,'filename':filename,'download_url':f'/api/download/{token}',
                 'bytes':output.stat().st_size}
     except ToolError as ex:
-        progress(0,'Processing failed')
+        progress(0,'Processing cancelled' if str(ex)=='Operation cancelled.' else 'Processing failed',check_cancel=False)
         shutil.rmtree(temp,ignore_errors=True)
         return JSONResponse({'error':str(ex)},status_code=400)
     except Exception as ex:
-        progress(0,'Processing failed')
+        progress(0,'Processing failed',check_cancel=False)
         shutil.rmtree(temp,ignore_errors=True)
         import traceback
         traceback.print_exc()
         return JSONResponse({'error':f'Processing failed: {ex}'},status_code=500)
+    finally:
+        if progress_id:
+            with _lock:
+                _cancelled.pop(progress_id,None)
+
+
+@app.post('/api/cancel/{job_id}')
+async def cancel_job(job_id: str):
+    if not re.fullmatch(r'[a-f0-9]{32}',job_id):
+        raise HTTPException(status_code=404,detail='Invalid job.')
+    with _lock:
+        now=time.time()
+        for key,created in list(_cancelled.items()):
+            if now-created>TTL:
+                del _cancelled[key]
+        _cancelled[job_id]=now
+        _progress[job_id]={
+            'percent':0,'message':'Cancelling operation...', 'updated':now
+        }
+    return {'ok':True,'message':'Cancellation requested'}
 
 
 @app.get('/api/progress/{job_id}')
