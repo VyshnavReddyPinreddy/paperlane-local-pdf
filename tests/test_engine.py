@@ -548,16 +548,14 @@ def test_organize_multiple_sources_reorder_rotate_delete(
         assert d[2].rotation == 180
 
 
-def test_extract_blank_is_all_pages(tmp_path, samples):
-    out = call(
-        tmp_path,
-        'extract',
-        [samples[0]],
-        {'ranges':''}
-    )
-
-    with fitz.open(out) as d:
-        assert d.page_count == 4
+def test_extract_blank_is_rejected(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'extract',
+            [samples[0]],
+            {'ranges':''}
+        )
 
 
 def test_invalid_organize_sources(tmp_path, samples):

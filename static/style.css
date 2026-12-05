@@ -234,3 +234,47 @@
   .workspace .run-footer p span{display:none}
   .workspace .run-footer p{max-width:42%;font-size:10px}
 }
+
+
+/* ==========================================
+   EXTRACT PAGES - SELECTED THUMBNAILS
+   ========================================== */
+
+.page-tile.extract-selected{
+  border:2px solid #355fe4;
+  background:#f1f5ff;
+  box-shadow:0 0 0 2px rgba(53,95,228,.12);
+}
+
+.page-tile.extract-selected .thumb-footer{
+  background:#eef3ff;
+}
+
+.page-tile.extract-selected .thumb-footer strong{
+  color:#2854c3;
+}
+
+.page-tile.extract-selected::after{
+  content:'\2713';
+  position:absolute;
+  top:9px;
+  right:9px;
+  width:27px;
+  height:27px;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+  background:#355fe4;
+  color:#fff;
+  font-size:16px;
+  font-weight:800;
+  pointer-events:none;
+}
+
+.extract-empty{
+  grid-column:1/-1;
+  padding:25px 12px;
+  text-align:center;
+  color:#8995a6;
+  font-size:12px;
+}

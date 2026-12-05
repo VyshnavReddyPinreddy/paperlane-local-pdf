@@ -121,7 +121,7 @@ function toolOptions(id){
       s=field('Pages to remove','ranges','2, 5-7','', 'Click the thumbnails below or enter page numbers, e.g. 1, 3-6. Crossed pages will be deleted.');
       break;
     case 'extract':
-      s=field('Pages to extract','ranges','1-3, 5, 8-10','', 'Leave this blank to extract ALL pages.')+'<button type="button" class="outline-small" id="extractAllBtn">Extract all pages</button>'+check('Save each comma-separated range as its own PDF','separate',false);
+      s=field('Pages to extract','ranges','1-3, 5, 8-10','', 'Click the page previews or enter page numbers. Select at least one page.')+check('Save each comma-separated range as its own PDF','separate',false);
       break;
     case 'organize':
       s='<div class="setting-note">Add one or more PDFs. Every page appears below in a single grid. Drag pages between files to reorder, ↻ rotates individual pages and × deletes pages. Save to produce one combined PDF.</div>';
@@ -200,14 +200,14 @@ function openTool(id){
   $('addFolder').hidden=singleFileTools.has(id);
   $('addMore').hidden=singleFileTools.has(id);
   $('pageOrganizer').hidden=!previewTools.has(id);
-  $('previewTitle').textContent=id==='organize'?'Arrange pages':id==='remove'?'Select pages to remove':id==='rotate'?'Rotate individual pages':'Preview pages';
-  $('previewHint').textContent=id==='organize'?'Drag to reorder; rotate or delete each page. Pages from all PDFs appear together.':id==='remove'?'Click any page to mark or unmark it for removal. The field on the right updates automatically.':id==='rotate'?'Use ↶ or ↷ under each page to rotate it anticlockwise or clockwise. Changes are saved per page.':'Leave page numbers blank to extract the whole document.';
-  $('restorePages').textContent=id==='remove'?'Clear selection':'Reset page changes';
+  $('previewTitle').textContent=id==='organize'?'Arrange pages':id==='remove'?'Select pages to remove':id==='extract'?'Select pages to extract':id==='rotate'?'Rotate individual pages':'Preview pages';
+  $('previewHint').textContent=id==='organize'?'Drag to reorder; rotate or delete each page. Pages from all PDFs appear together.':id==='remove'?'Click any page to mark or unmark it for removal. The field on the right updates automatically.':id==='extract'?'Click the pages you want to extract. Selected pages are highlighted in blue.':id==='rotate'?'Use ? or ? under each page to rotate it anticlockwise or clockwise. Changes are saved per page.':'';
+  $('restorePages').textContent=(id==='remove'||id==='extract')?'Clear selection':'Reset page changes';
   $('runLabel').textContent=id==='merge'?'Merge PDFs':id==='organize'?'Save organized PDF':id==='pdf-jpg'?'Convert to JPG':id==='remove'?'Remove selected pages':id==='extract'?'Extract pages':'Process files';
   $('officeNote').textContent=officeTools.has(id)?(state.officeAvailable?'LibreOffice available; local Office or browser fallback is also supported.':'Local Microsoft Office or Edge/Chromium can be used as a fallback.'):'Output saved through your browser.';
   $('alertBox').hidden=true;
   $('successBox').hidden=true;
-  if(id==='extract')$('extractAllBtn').addEventListener('click',()=>{$('settingsForm').elements.ranges.value='';});
+  if(id==='extract')$('restorePages').textContent='Clear selection';
   renderFiles();
   window.scrollTo({top:0,behavior:'instant'});
 }
@@ -292,7 +292,7 @@ function renderFiles(){
     if(act==='down'&&i<state.files.length-1)[state.files[i+1],state.files[i]]=[state.files[i],state.files[i+1]];
     renderFiles();
   }));
-  $('runButton').disabled=state.working||!state.files.length||(previewTools.has(state.tool)&&(!state.previewComplete||state.previewBusy));
+  $('runButton').disabled=state.working||!state.files.length||(previewTools.has(state.tool)&&(!state.previewComplete||state.previewBusy))||(state.tool==='extract'&&(state.removed.size===0||!$('settingsForm').elements.ranges.validity.valid));
 }
 
 function showError(message){
@@ -396,6 +396,20 @@ async function run(){
       return;
     }
   }
+  if(state.tool==='extract'){
+    if(!String(opts.ranges||'').trim()){
+      showError('Select at least one page to extract.');
+      return;
+    }
+
+    try{
+      parsePageNumbers(opts.ranges,state.totalPages||Infinity);
+    }catch(ex){
+      showError(ex.message);
+      return;
+    }
+  }
+
   data.append('options',JSON.stringify(opts));
   toggleLoading(true,`Working on ${state.files.length} file${state.files.length===1?'':'s'}…`);
   $('alertBox').hidden=true;
@@ -478,18 +492,28 @@ function selectedRanges(indices){
 }
 
 function syncRemoveFromField(){
-  if(state.tool!=='remove')return;
+  if(state.tool!=='remove'&&state.tool!=='extract')return;
+
   const input=$('settingsForm').elements.ranges;
+
   try{
     const value=input.value.trim();
-    state.removed=value?parsePageNumbers(value,state.totalPages||Infinity):new Set();
+
+    state.removed=value
+      ?parsePageNumbers(value,state.totalPages||Infinity)
+      :new Set();
+
     input.setCustomValidity('');
     $('alertBox').hidden=true;
+
   }catch(err){
     input.setCustomValidity(err.message);
+    renderFiles();
     return;
   }
+
   renderPages();
+  renderFiles();
 }
 
 function resetOrganizer(){
@@ -576,7 +600,7 @@ function renderPageFooter(){
 // The transform is applied to the PDF page image itself.
 function renderPages(){
   $('thumbGrid').innerHTML=state.pages.map((p,i)=>{
-    const selectable=state.tool==='remove';
+    const selectable=state.tool==='remove'||state.tool==='extract';
     const marked=selectable&&state.removed.has(p.i);
     const name=state.files[p.file]?.name||'PDF';
 
@@ -618,13 +642,14 @@ function renderPages(){
     return `
       <div class="page-tile
           ${selectable?'selectable':''}
-          ${marked?'marked':''}
+          ${marked&&state.tool==='remove'?'marked':''}
+          ${marked&&state.tool==='extract'?'extract-selected':''}
           ${isRotate&&angle!==0?'rotation-edited':''}"
           data-page-tile="${i}"
           ${state.tool==='organize'?'draggable="true"':''}
           ${selectable?`tabindex="0" role="checkbox"
             aria-checked="${marked}"
-            aria-label="Remove page ${p.i+1}"`:''}>
+            aria-label="${state.tool==='extract'?'Extract':'Remove'} page ${p.i+1}"`:''}>
 
         <div class="thumb-body">
           <img class="page-preview-img rotation-${angle}"
@@ -645,18 +670,33 @@ function renderPages(){
     `;
   }).join('');
 
+  if(state.tool==='extract'&&!state.files.length){
+    $('thumbGrid').innerHTML=
+      '<p class="extract-empty">Upload a PDF to preview its pages and select the ones you need.</p>';
+  }
+
   renderPageFooter();
 }
 
 function toggleRemove(i){
   const p=state.pages[i];
   if(!p)return;
-  if(state.removed.has(p.i))state.removed.delete(p.i);
-  else state.removed.add(p.i);
-  $('settingsForm').elements.ranges.value=selectedRanges(state.removed);
-  $('settingsForm').elements.ranges.setCustomValidity('');
+
+  if(state.removed.has(p.i)){
+    state.removed.delete(p.i);
+  }else{
+    state.removed.add(p.i);
+  }
+
+  const input=$('settingsForm').elements.ranges;
+
+  input.value=selectedRanges(state.removed);
+  input.setCustomValidity('');
+
   $('alertBox').hidden=true;
+
   renderPages();
+  renderFiles();
 }
 
 function setupOrganizerEvents(){
@@ -676,13 +716,13 @@ function setupOrganizerEvents(){
       renderPages();
       return;
     }
-    if(state.tool==='remove'){
+    if(state.tool==='remove'||state.tool==='extract'){
       const tile=e.target.closest('[data-page-tile]');
       if(tile)toggleRemove(+tile.dataset.pageTile);
     }
   });
   grid.addEventListener('keydown',e=>{
-    if(state.tool==='remove'&&(e.key===' '||e.key==='Enter')){
+    if((state.tool==='remove'||state.tool==='extract')&&(e.key===' '||e.key==='Enter')){
       const tile=e.target.closest('[data-page-tile]');
       if(tile){
         e.preventDefault();
@@ -797,10 +837,16 @@ function main(){
     $('successBox').hidden=true;
   });
   $('restorePages').addEventListener('click',()=>{
-    if(state.tool==='remove'){
+    if(state.tool==='remove'||state.tool==='extract'){
       state.removed.clear();
-      $('settingsForm').elements.ranges.value='';
+
+      const input=$('settingsForm').elements.ranges;
+      input.value='';
+      input.setCustomValidity('');
+
       renderPages();
+      renderFiles();
+
     }else if(state.files.length){
       resetOrganizer();
       loadPreview();
@@ -815,7 +861,7 @@ function main(){
     }
   });
   $('settingsForm').addEventListener('input',e=>{
-    if(e.target.name==='ranges'&&state.tool==='remove')syncRemoveFromField();
+    if(e.target.name==='ranges'&&(state.tool==='remove'||state.tool==='extract'))syncRemoveFromField();
   });
   window.addEventListener('hashchange',()=>{
     if(location.hash.startsWith('#tool-')){

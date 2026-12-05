@@ -452,10 +452,8 @@ def tool_single(
         groups = parse_groups(
             str(opts.get('ranges', '')),
             n,
-            required=False
+            required=True
         )
-        if not groups:
-            groups = [list(range(n))]
 
         if opts.get('separate'):
             output = []
