@@ -77,10 +77,68 @@ def call(tmp_path, tool, files, opts=None):
 
 
 def test_all_tools_present():
-    assert len(ALL_TOOLS) == 20
+    assert len(ALL_TOOLS) == 21
     assert 'jpg-pdf' in ALL_TOOLS
     assert 'scan-pdf' not in ALL_TOOLS
     assert 'crop' in ALL_TOOLS
+
+
+def test_redact_removes_underlying_text(tmp_path):
+    src=tmp_path/'confidential.pdf'
+    with fitz.open() as doc:
+        page=doc.new_page(width=400,height=500)
+        page.insert_text((60,100),'SECRET-DATA-123',fontsize=16)
+        page.insert_text((60,320),'Keep this paragraph',fontsize=16)
+        doc.save(src)
+    out=call(tmp_path,'redact',[src],{
+        'redactions':[{'page':0,'rect':[.10,.14,.70,.23]}]
+    })
+    assert out.name.endswith('_redacted.pdf')
+    with fitz.open(src) as original:
+        assert 'SECRET-DATA-123' in original[0].get_text()
+    with fitz.open(out) as cleaned:
+        assert cleaned.page_count==1
+        text=cleaned[0].get_text()
+        assert 'SECRET-DATA-123' not in text
+        assert 'Keep this paragraph' in text
+
+
+def test_redact_different_pages_and_multiple_regions(tmp_path):
+    src=tmp_path/'source.pdf'
+    with fitz.open() as doc:
+        for i in range(3):
+            p=doc.new_page(width=400,height=500)
+            p.insert_text((50,70),f'private{i}',fontsize=15)
+            p.insert_text((50,350),f'public{i}',fontsize=15)
+        doc.save(src)
+    out=call(tmp_path,'redact',[src],{'redactions':[
+        {'page':0,'rect':[.10,.08,.5,.18]},
+        {'page':2,'rect':[.10,.08,.5,.18]},
+    ]})
+    with fitz.open(out) as doc:
+        assert 'private0' not in doc[0].get_text()
+        assert 'private1' in doc[1].get_text()
+        assert 'private2' not in doc[2].get_text()
+        assert 'public0' in doc[0].get_text()
+        assert 'public2' in doc[2].get_text()
+
+
+@pytest.mark.parametrize('entries',[
+    [],[{'page':0,'rect':[0,0,0,1]}],
+    [{'page':10,'rect':[0,0,.5,.5]}],
+    [{'page':0,'rect':['0',0,.5,.5]}],
+    [{'page':0,'rect':[0,0,float('nan'),1]}]
+])
+def test_redact_rejects_invalid_regions(tmp_path,samples,entries):
+    with pytest.raises(ToolError):
+        call(tmp_path,'redact',[samples[0]],{'redactions':entries})
+
+
+def test_redact_rejects_multi_file(tmp_path,samples):
+    with pytest.raises(ToolError,match='exactly one'):
+        call(tmp_path,'redact',[samples[0],samples[1]],{
+            'redactions':[{'page':0,'rect':[0,0,.5,.5]}]
+        })
 
 
 def test_remove_metadata_document_info_and_xmp(tmp_path):
@@ -714,7 +772,7 @@ def test_local_http_api(tmp_path, samples):
     ) as client:
         health = client.get('/api/health')
         assert health.status_code == 200
-        assert health.json()['tools'] == 20
+        assert health.json()['tools'] == 21
 
         forbidden = client.post('/api/run/merge')
         assert forbidden.status_code == 403

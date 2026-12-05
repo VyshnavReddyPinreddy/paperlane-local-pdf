@@ -100,7 +100,7 @@ def check_inputs(tool, uploads):
             raise ToolError(f'{f.filename or "Unnamed file"} is not supported. Allowed: {", ".join(sorted(exts))}')
     if tool == 'merge' and len(uploads) < 2:
         raise ToolError('Select at least two PDF files to merge.')
-    if tool in ('split','remove','extract','crop','pdf-text','remove-metadata') and len(uploads) != 1:
+    if tool in ('split','remove','extract','crop','pdf-text','remove-metadata','redact') and len(uploads) != 1:
         raise ToolError(f'{tool.title()} PDF accepts exactly one PDF. Select one file.')
 
 

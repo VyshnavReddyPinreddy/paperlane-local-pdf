@@ -70,6 +70,7 @@
     extract:'Extract Pages',
     'pdf-text':'Extract Text',
     'remove-metadata':'Remove Metadata',
+    redact:'Redact PDF',
     crop:'Crop PDF',
     organize:'Organize PDF',
     compress:'Compress PDF',

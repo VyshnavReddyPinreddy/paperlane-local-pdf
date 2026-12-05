@@ -15,7 +15,7 @@ from PIL import Image, ImageOps
 PDF_TOOLS = {
     'merge', 'split', 'remove', 'extract', 'organize', 'compress',
     'pdf-jpg', 'pdf-text', 'crop', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
-    'remove-metadata',
+    'remove-metadata', 'redact',
 }
 
 IMAGE_TOOLS = {'jpg-pdf'}
@@ -392,6 +392,65 @@ def tool_single(
     doc = get_pdf(src, password)
     n = doc.page_count
     out = dest_dir / (base + '.pdf')
+
+    if tool == 'redact':
+        entries = opts.get('redactions')
+        if not isinstance(entries, list) or not entries:
+            doc.close()
+            raise ToolError('Draw at least one area to redact.')
+        if len(entries) > 10000:
+            doc.close()
+            raise ToolError('Too many redaction areas.')
+        work = {}
+        for item in entries:
+            if not isinstance(item, dict):
+                doc.close()
+                raise ToolError('Invalid redaction entry.')
+            i = item.get('page')
+            raw = item.get('rect')
+            if (isinstance(i, bool) or not isinstance(i, int)
+                    or not 0 <= i < n):
+                doc.close()
+                raise ToolError('Invalid redaction page.')
+            if (not isinstance(raw, (list, tuple)) or len(raw) != 4
+                    or any(isinstance(x, bool) or not isinstance(x, (int, float))
+                           or not math.isfinite(x) for x in raw)):
+                doc.close()
+                raise ToolError('Invalid redaction rectangle.')
+            x0,y0,x1,y1 = map(float, raw)
+            if not (0<=x0<x1<=1 and 0<=y0<y1<=1
+                    and x1-x0>=.005 and y1-y0>=.005):
+                doc.close()
+                raise ToolError('Redaction area is too small or outside the page.')
+            work.setdefault(i, []).append((x0,y0,x1,y1))
+
+        for j, (i, areas) in enumerate(sorted(work.items()), 1):
+            page = doc[i]
+            visible = page.rect
+            for x0,y0,x1,y1 in areas:
+                box = fitz.Rect(x0*visible.width,y0*visible.height,
+                                x1*visible.width,y1*visible.height)
+                box = box * page.derotation_matrix
+                offset = page.cropbox_position
+                box = fitz.Rect(box.x0+offset.x,box.y0+offset.y,
+                                box.x1+offset.x,box.y1+offset.y)
+                box = box & page.cropbox
+                if box.is_empty or box.width < 1 or box.height < 1:
+                    doc.close()
+                    raise ToolError('Redaction area invalid on page '+str(i+1))
+                page.add_redact_annot(box, fill=(0,0,0), cross_out=False)
+            # Remove text, replace affected image pixels, and remove
+            # touched vector graphics instead of only drawing a box.
+            page.apply_redactions(
+                images=fitz.PDF_REDACT_IMAGE_PIXELS,
+                graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
+                text=fitz.PDF_REDACT_TEXT_REMOVE
+            )
+            if progress:
+                progress(10+75*j/len(work),
+                         f'Redacted {j} of {len(work)} selected pages')
+        save_pdf(doc, out)
+        return [out]
 
     if tool == 'remove-metadata':
         # Clear ordinary Info dictionary fields and document-level XMP.
@@ -1065,6 +1124,8 @@ def process(
             'Choose at least one input file.'
         )
 
+    if tool == 'redact' and len(inputs) != 1:
+        raise ToolError('Choose exactly one PDF to redact.')
     if tool == 'remove-metadata' and len(inputs) != 1:
         raise ToolError('Choose exactly one PDF to remove metadata.')
 
@@ -1304,6 +1365,7 @@ def process(
                 'compress': '_compressed',
                 'rotate': '_rotated',
                 'crop': '_cropped',
+                'redact': '_redacted',
                 'remove-metadata': '_metadata_removed',
                 'page-numbers': '_numbered',
                 'watermark': '_watermarked',

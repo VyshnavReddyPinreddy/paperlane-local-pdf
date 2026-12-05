@@ -5,6 +5,7 @@ const icons = {
   merge:'<path d="M8 3H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/><path d="M9 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><path d="M11 14h6m-3-3v6"/>',
   split:'<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M8 8l11 11M14 12l5-5M8 16l3-3"/>',
   remove:'<path d="M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h4M9 12l6 6M15 12l-6 6"/>',
+  redact:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 9h8M8 13h8"/><path d="M7 17h10" stroke-width="3.5"/>',
   crop:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 2v5H2M15 22v-5h7"/>',
   text:'<path d="M5 4h14M12 4v16M7 20h10M8 9h8"/>',
   extract:'<rect x="4" y="4" width="11" height="15" rx="2"/><path d="M9 9h11v12H9M12 14h5M14.5 11.5v5"/>',
@@ -46,6 +47,7 @@ const categories = [
     ['pdf-text','PDF to Text','Extract text and use OCR for scanned PDFs.','text'],
     ['pdf-jpg','PDF to JPG','Export each PDF page as a JPG.','image']]},
   {name:'Edit PDF', slug:'edit', color:'cyan', items:[
+    ['redact','Redact PDF','Permanently remove selected content from pages.','redact'],
     ['crop','Crop PDF','Adjust the visible area of PDF pages.','crop'],
     ['rotate','Rotate PDF','Rotate all or selected pages.','rotate'],
     ['page-numbers','Add page numbers','Number PDF pages automatically.','numbers'],
@@ -57,7 +59,7 @@ const categories = [
 ];
 
 const tools = Object.fromEntries(categories.flatMap(c=>c.items.map(([id,title,description,icon]) => [id,{id,title,description,icon,category:c.name,color:c.color}])));
-const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','pdf-text','crop','rotate','page-numbers','watermark','unlock','protect','remove-metadata']);
+const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','pdf-text','crop','redact','rotate','page-numbers','watermark','unlock','protect','remove-metadata']);
 const officeTools = new Set(['word-pdf','powerpoint-pdf','excel-pdf','html-pdf']);
 const imageTools = new Set(['jpg-pdf','scan-pdf']);
 const acceptMap = {'word-pdf':'.doc,.docx,.odt,.rtf','powerpoint-pdf':'.ppt,.pptx,.odp','excel-pdf':'.xls,.xlsx,.ods,.csv','html-pdf':'.html,.htm','jpg-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff','scan-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff'};
@@ -128,6 +130,9 @@ function toolOptions(id){
       break;
     case 'extract':
       s=field('Pages to extract','ranges','1-3, 5, 8-10','', 'Click the page previews or enter page numbers. Select at least one page.')+check('Save each comma-separated range as its own PDF','separate',false);
+      break;
+    case 'redact':
+      s='<div class="setting-note">Draw boxes over information to remove. You can add multiple boxes on different pages, and remove mistakes before processing. The output permanently removes the covered PDF content; the source PDF stays unchanged.</div>';
       break;
     case 'crop':
       s=selection('Apply crop to','crop_scope',[
@@ -214,8 +219,8 @@ function applyVisibility(){
   });
 }
 
-const singleFileTools = new Set(['split','remove','extract','rotate','crop','pdf-text','remove-metadata']);
-const previewTools = new Set(['organize','remove','extract','rotate','crop']);
+const singleFileTools = new Set(['split','remove','extract','rotate','crop','pdf-text','remove-metadata','redact']);
+const previewTools = new Set(['organize','remove','extract','rotate','crop','redact']);
 
 function openTool(id){
   const t=tools[id];
@@ -241,10 +246,10 @@ function openTool(id){
   $('addFolder').hidden=singleFileTools.has(id);
   $('addMore').hidden=singleFileTools.has(id);
   $('pageOrganizer').hidden=!previewTools.has(id);
-  $('previewTitle').textContent=id==='crop'?'Select a page to crop':id==='organize'?'Arrange pages':id==='remove'?'Select pages to remove':id==='extract'?'Select pages to extract':id==='rotate'?'Rotate individual pages':'Preview pages';
-  $('previewHint').textContent=id==='crop'?'Click a page thumbnail, then draw the crop area in the larger preview.':id==='organize'?'Drag to reorder; rotate or delete each page.':id==='remove'?'Click pages to mark or unmark them for removal.':id==='extract'?'Click pages to select them for extraction.':id==='rotate'?'Rotate pages using the controls below each preview.':'';
+  $('previewTitle').textContent=id==='redact'?'Select areas to redact':id==='crop'?'Select a page to crop':id==='organize'?'Arrange pages':id==='remove'?'Select pages to remove':id==='extract'?'Select pages to extract':id==='rotate'?'Rotate individual pages':'Preview pages';
+  $('previewHint').textContent=id==='redact'?'Choose a page, then draw boxes over information to remove permanently.':id==='crop'?'Click a page thumbnail, then draw the crop area in the larger preview.':id==='organize'?'Drag to reorder; rotate or delete each page.':id==='remove'?'Click pages to mark or unmark them for removal.':id==='extract'?'Click pages to select them for extraction.':id==='rotate'?'Rotate pages using the controls below each preview.':'';
   $('restorePages').textContent=(id==='remove'||id==='extract')?'Clear selection':'Reset page changes';
-  $('runLabel').textContent=id==='remove-metadata'?'Remove metadata':id==='crop'?'Crop PDF':id==='merge'?'Merge PDFs':id==='organize'?'Save organized PDF':id==='pdf-jpg'?'Convert to JPG':id==='remove'?'Remove selected pages':id==='extract'?'Extract pages':'Process files';
+  $('runLabel').textContent=id==='redact'?'Redact PDF':id==='remove-metadata'?'Remove metadata':id==='crop'?'Crop PDF':id==='merge'?'Merge PDFs':id==='organize'?'Save organized PDF':id==='pdf-jpg'?'Convert to JPG':id==='remove'?'Remove selected pages':id==='extract'?'Extract pages':'Process files';
   $('officeNote').textContent=officeTools.has(id)?(state.officeAvailable?'LibreOffice available; local Office or browser fallback is also supported.':'Local Microsoft Office or Edge/Chromium can be used as a fallback.'):'Output saved through your browser.';
   $('alertBox').hidden=true;
   $('successBox').hidden=true;
@@ -257,6 +262,11 @@ function openTool(id){
   state.cropRects={};
   state.cropPage=0;
   state.cropLoading=false;
+  state.redactRects={};
+  state.redactPage=0;
+
+  ensureRedactEditor();
+  if($('redactEditor'))$('redactEditor').hidden=id!=='redact';
 
   ensureCropEditor();
 
@@ -359,7 +369,7 @@ function renderFiles(){
       (options().crop_scope==='individual'
         ?Object.keys(state.cropRects||{}).length===0
         :!state.cropRect)
-    ));
+    ))||(state.tool==='redact'&&Object.values(state.redactRects||{}).every(a=>!a.length));
 }
 
 function showError(message){
@@ -559,6 +569,20 @@ async function run(){
     }
   }
 
+  if(state.tool==='redact'){
+    if(!state.previewComplete||state.previewBusy){
+      showError('Wait for page previews to finish loading.');
+      return;
+    }
+    opts.redactions=Object.entries(state.redactRects||{}).flatMap(([page,rects])=>
+      rects.map(rect=>({page:Number(page),rect:[rect.x0,rect.y0,rect.x1,rect.y1]}))
+    );
+    if(!opts.redactions.length){
+      showError('Draw at least one area to redact.');
+      return;
+    }
+  }
+
   data.append('options',JSON.stringify(opts));
   toggleLoading(true,`Working on ${state.files.length} file${state.files.length===1?'':'s'}…`);
   $('alertBox').hidden=true;
@@ -702,6 +726,14 @@ function syncRemoveFromField(){
 }
 
 function resetOrganizer(){
+  state.redactRects={};
+  state.redactPage=0;
+  redactPreviewToken++;
+  if($('redactEditor')){
+    $('redactEditor').dataset.page='';
+    $('redactLargeImage').removeAttribute('src');
+    $('redactEditor').hidden=true;
+  }
   state.cropRect=null;
   state.cropSharedRect=null;
   state.cropRects={};
@@ -900,6 +932,18 @@ function renderPages(){
     refreshCropEditor();
   }
 
+  if(state.tool==='redact'){
+    $('thumbGrid').querySelectorAll('[data-page-tile]').forEach(tile=>{
+      const i=Number(tile.dataset.pageTile);
+      tile.classList.toggle('redact-active',i===state.redactPage);
+      tile.classList.toggle('redact-configured',!!state.redactRects[i]?.length);
+      tile.tabIndex=0;
+      tile.setAttribute('role','button');
+      tile.setAttribute('aria-label','Redact page '+(i+1));
+    });
+    refreshRedactEditor();
+  }
+
   renderPageFooter();
 }
 
@@ -941,6 +985,14 @@ function setupOrganizerEvents(){
       renderPages();
       return;
     }
+    if(state.tool==='redact'){
+      const tile=e.target.closest('[data-page-tile]');
+      if(tile){
+        state.redactPage=Number(tile.dataset.pageTile);
+        renderPages();
+      }
+      return;
+    }
     if(state.tool==='crop'){
       const tile=e.target.closest('[data-page-tile]');
 
@@ -963,6 +1015,15 @@ function setupOrganizerEvents(){
     }
   });
   grid.addEventListener('keydown',e=>{
+    if(state.tool==='redact'&&(e.key==='Enter'||e.key===' ')){
+      const tile=e.target.closest('[data-page-tile]');
+      if(tile){
+        e.preventDefault();
+        state.redactPage=Number(tile.dataset.pageTile);
+        renderPages();
+      }
+      return;
+    }
     if(state.tool==='crop'&&(e.key==='Enter'||e.key===' ')){
       const tile=e.target.closest('[data-page-tile]');
 
@@ -1028,6 +1089,295 @@ async function loadAllPages(){
   }
 }
 
+
+
+let redactPreviewToken=0;
+
+/* Redact on-page overlay v4: one image-sized coordinate system. */
+/* Redact overlay v5: canvas rendered on top of the actual image.
+   No percentage-sized overlay parent is involved. */
+function redactClosePoint(r,w,h){
+  return {
+    x:Math.max(12,Math.min(w-12,Number(r.x1)*w-5)),
+    y:Math.max(12,Math.min(h-12,Number(r.y0)*h+5))
+  };
+}
+
+function redactDrawRects(draft=null){
+  const overlay=$('redactMarkCanvas');
+  const img=$('redactLargeImage');
+  const wrap=$('redactCanvas')?.parentElement;
+  if(!overlay||!img||!wrap)return;
+
+  // Clear old HTML box overlays from the previous implementations.
+  const old=$('redactOverlay');
+  if(old){old.innerHTML='';old.hidden=true;}
+  const oldDraft=$('redactDraft');
+  if(oldDraft)oldDraft.hidden=true;
+
+  const selected=state.redactRects?.[state.redactPage]||[];
+  const total=Object.values(state.redactRects||{})
+    .reduce((n,arr)=>n+arr.length,0);
+  if($('redactCount'))$('redactCount').textContent=
+    `${selected.length} box(es) on this page, ${total} total`;
+
+  const r=img.getBoundingClientRect();
+  const wb=wrap.getBoundingClientRect();
+  if(!r.width||!r.height||!img.naturalWidth){
+    overlay.width=1;overlay.height=1;
+    overlay.style.display='none';
+    return;
+  }
+
+  // Anchor the canvas to the outer preview background, NOT the page frame.
+  // This avoids the collapsed overlay coordinate system of earlier versions.
+  const x=r.left-wb.left+wrap.scrollLeft-wrap.clientLeft;
+  const y=r.top-wb.top+wrap.scrollTop-wrap.clientTop;
+  overlay.style.setProperty('display','block','important');
+  overlay.style.setProperty('left',x+'px','important');
+  overlay.style.setProperty('top',y+'px','important');
+  overlay.style.setProperty('width',r.width+'px','important');
+  overlay.style.setProperty('height',r.height+'px','important');
+  overlay.style.setProperty('position','absolute','important');
+  overlay.style.setProperty('z-index','30','important');
+  overlay.style.setProperty('pointer-events','none','important');
+
+  const ratio=Math.min(window.devicePixelRatio||1,3);
+  const pw=Math.max(1,Math.round(r.width*ratio));
+  const ph=Math.max(1,Math.round(r.height*ratio));
+  if(overlay.width!==pw)overlay.width=pw;
+  if(overlay.height!==ph)overlay.height=ph;
+  const ctx=overlay.getContext('2d');
+  if(!ctx)return;
+  ctx.setTransform(pw/r.width,0,0,ph/r.height,0,0);
+  ctx.clearRect(0,0,r.width,r.height);
+
+  function paint(rect,index,isDraft=false){
+    const x0=Number(rect.x0)*r.width;
+    const y0=Number(rect.y0)*r.height;
+    const w=(Number(rect.x1)-Number(rect.x0))*r.width;
+    const h=(Number(rect.y1)-Number(rect.y0))*r.height;
+    if(![x0,y0,w,h].every(Number.isFinite)||w<=0||h<=0)return;
+
+    ctx.save();
+    ctx.beginPath();ctx.rect(x0,y0,w,h);ctx.clip();
+    ctx.fillStyle=isDraft?'rgba(211,35,58,.12)':'rgba(210,37,64,.18)';
+    ctx.fillRect(x0,y0,w,h);
+    ctx.strokeStyle=isDraft?'rgba(186,30,51,.30)':'rgba(187,27,51,.45)';
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    for(let d=-h;d<w+h;d+=10){
+      ctx.moveTo(x0+d,y0+h);
+      ctx.lineTo(x0+d+h,y0);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.lineWidth=2;
+    ctx.strokeStyle='#c82042';
+    if(isDraft)ctx.setLineDash([5,4]);
+    ctx.strokeRect(x0+1,y0+1,Math.max(0,w-2),Math.max(0,h-2));
+    ctx.restore();
+    if(isDraft)return;
+
+    // Number in the upper-left of the selected rectangle.
+    ctx.save();
+    ctx.font='700 11px Arial,sans-serif';
+    const label=String(index+1);
+    ctx.fillStyle='#ad1f3a';
+    ctx.fillRect(x0,y0,Math.max(16,ctx.measureText(label).width+8),17);
+    ctx.fillStyle='#fff';
+    ctx.fillText(label,x0+4,y0+12);
+
+    // On-image remove button, anchored at this rectangle's TOP-RIGHT.
+    const p=redactClosePoint(rect,r.width,r.height);
+    ctx.beginPath();ctx.arc(p.x,p.y,11,0,Math.PI*2);
+    ctx.fillStyle='#c32041';ctx.fill();
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(p.x-4,p.y-4);ctx.lineTo(p.x+4,p.y+4);
+    ctx.moveTo(p.x+4,p.y-4);ctx.lineTo(p.x-4,p.y+4);
+    ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+    ctx.restore();
+  }
+
+  selected.forEach((rect,i)=>paint(rect,i));
+  if(draft)paint(draft,-1,true);
+}
+
+function redactTryRemoveAt(event,remove){
+  if(state.tool!=='redact'||!state.files?.length)return false;
+  const img=$('redactLargeImage');
+  if(!img)return false;
+  const b=img.getBoundingClientRect();
+  const selected=state.redactRects?.[state.redactPage]||[];
+  const x=event.clientX-b.left,y=event.clientY-b.top;
+  if(!b.width||!b.height)return false;
+  for(let i=selected.length-1;i>=0;i--){
+    const p=redactClosePoint(selected[i],b.width,b.height);
+    if(Math.hypot(x-p.x,y-p.y)<=15){
+      event.preventDefault();
+      event.stopPropagation();
+      remove(i);
+      return true;
+    }
+  }
+  return false;
+}
+
+function ensureRedactEditor(){
+  if($('redactEditor'))return;
+  const grid=$('thumbGrid');
+  const editor=document.createElement('section');
+  editor.id='redactEditor';
+  editor.className='redact-editor';
+  editor.hidden=true;
+  editor.innerHTML=`
+    <div class="redact-heading">
+      <div><strong id="redactPageLabel">Redact PDF</strong>
+        <p>Drag over the content to permanently remove. Draw more boxes as needed.</p></div>
+      <button type="button" class="outline-small" id="redactClearPage">Clear this page</button>
+    </div>
+    <div class="redact-canvas-wrap"><div id="redactCanvas" class="redact-canvas">
+      <div id="redactPageFrame" class="redact-page-frame">
+        <img id="redactLargeImage" alt="PDF page to redact" draggable="false">
+        <div id="redactOverlay" class="redact-overlay"></div>
+        <div id="redactDraft" class="redact-region redact-draft" hidden></div>
+      </div>
+    </div><canvas id="redactMarkCanvas" aria-hidden="true"></canvas></div>
+    <p id="redactCount" class="redact-count"></p>
+    <p class="redact-warning">These regions will be permanently removed from the output PDF. The original file is unchanged. Other document information outside selected regions may remain.</p>`;
+  grid.parentNode.insertBefore(editor,grid);
+
+  $('redactClearPage').addEventListener('click',()=>{
+    delete state.redactRects[state.redactPage];
+    redactDrawRects();
+    renderPages();
+    renderFiles();
+  });
+  const canvas=$('redactCanvas');
+  canvas.parentElement.addEventListener('scroll',redactDrawRects,{passive:true});
+  const overlay=$('redactOverlay');
+  const image=$('redactLargeImage');
+  image.addEventListener('load',()=>{
+    if(state.tool==='redact')redactDrawRects();
+  });
+  if(typeof ResizeObserver!=='undefined'){
+    const observer=new ResizeObserver(()=>redactDrawRects());
+    observer.observe(image);
+  }else{
+    window.addEventListener('resize',redactDrawRects);
+  }
+
+  function removeRedaction(index){
+    const arr=state.redactRects?.[state.redactPage]||[];
+    if(!Number.isInteger(index)||index<0||index>=arr.length)return;
+    arr.splice(index,1);
+    if(!arr.length)delete state.redactRects[state.redactPage];
+    redactDrawRects();
+    renderPages();
+    renderFiles();
+  }
+  overlay.addEventListener('click',e=>{
+    const b=e.target.closest('[data-redact-remove]');
+    if(!b)return;
+    e.preventDefault();
+    e.stopPropagation();
+    removeRedaction(Number(b.dataset.redactRemove));
+  });
+  let start=null, draft=null;
+  function point(e){
+    const b=$('redactLargeImage').getBoundingClientRect();
+    if(!b.width||!b.height)return null;
+    return {x:Math.max(0,Math.min(1,(e.clientX-b.left)/b.width)),
+            y:Math.max(0,Math.min(1,(e.clientY-b.top)/b.height))};
+  }
+  function update(e){
+    if(!start)return;
+    const p=point(e);
+    if(!p)return;
+    draft={x0:Math.min(start.x,p.x),y0:Math.min(start.y,p.y),
+           x1:Math.max(start.x,p.x),y1:Math.max(start.y,p.y)};
+    redactDrawRects(draft);
+  }
+  canvas.addEventListener('pointerdown',e=>{
+    if(redactTryRemoveAt(e,removeRedaction))return;
+    if(state.tool!=='redact'||!state.files.length||
+       !$('redactLargeImage').naturalWidth||e.target.closest('button'))return;
+    const b=image.getBoundingClientRect();
+    if(e.clientX<b.left||e.clientX>b.right||
+       e.clientY<b.top||e.clientY>b.bottom)return;
+    e.preventDefault();
+    start=point(e);
+    if(!start)return;
+    draft=null;
+    canvas.setPointerCapture(e.pointerId);
+    update(e);
+  });
+  canvas.addEventListener('pointermove',update);
+  canvas.addEventListener('pointerup',e=>{
+    if(!start)return;
+    update(e);
+    start=null;
+    $('redactDraft').hidden=true;
+    if(draft&&draft.x1-draft.x0>=.005&&draft.y1-draft.y0>=.005){
+      (state.redactRects[state.redactPage]??=[]).push(draft);
+    }
+    draft=null;
+    redactDrawRects();
+    renderPages();
+    renderFiles();
+  });
+  canvas.addEventListener('pointercancel',()=>{
+    start=null;
+    draft=null;
+    redactDrawRects();
+  });
+}
+
+async function refreshRedactEditor(){
+  if(state.tool!=='redact')return;
+  ensureRedactEditor();
+  const editor=$('redactEditor');
+  if(!state.files.length||!state.pages.length){
+    editor.hidden=true;
+    editor.dataset.page='';
+    $('redactLargeImage').removeAttribute('src');
+    return;
+  }
+  editor.hidden=false;
+  const page=state.pages[state.redactPage]||state.pages[0];
+  if(!page)return;
+  const key=String(page.i);
+  redactDrawRects();
+  if(editor.dataset.page===key)return;
+  editor.dataset.page=key;
+  $('redactPageLabel').textContent='Page '+(page.i+1);
+  $('redactLargeImage').src=page.src;
+  const file=state.files[0];
+  const token=++redactPreviewToken;
+  try{
+    const form=new FormData();
+    form.append('files',file,file.name);
+    form.append('start',String(page.i));
+    form.append('count','1');
+    form.append('max_size','1000');
+    form.append('password',options().password||'');
+    const res=await fetch('/api/inspect',{
+      method:'POST',headers:{'X-Paperlane-Local':'1'},body:form
+    });
+    const result=await res.json();
+    if(!res.ok||!result.ok||!result.images?.[0]?.src)
+      throw new Error(result.error||'Could not load page preview.');
+    if(token!==redactPreviewToken||state.tool!=='redact'||
+       state.files[0]!==file||editor.dataset.page!==key)return;
+    $('redactLargeImage').src=result.images[0].src;
+  }catch(err){
+    if(token===redactPreviewToken&&state.tool==='redact')
+      showError(err.message||'Could not load page preview.');
+  }
+}
 
 let cropPreviewToken=0;
 
@@ -1529,6 +1879,13 @@ function main(){
     $('successBox').hidden=true;
   });
   $('restorePages').addEventListener('click',()=>{
+    if(state.tool==='redact'){
+      state.redactRects={};
+      redactDrawRects();
+      renderPages();
+      renderFiles();
+      return;
+    }
     if(state.tool==='remove'||state.tool==='extract'){
       state.removed.clear();
 
