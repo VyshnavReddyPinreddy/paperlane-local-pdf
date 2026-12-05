@@ -5,6 +5,7 @@ const icons = {
   merge:'<path d="M8 3H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/><path d="M9 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><path d="M11 14h6m-3-3v6"/>',
   split:'<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M8 8l11 11M14 12l5-5M8 16l3-3"/>',
   remove:'<path d="M7 3h7l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h4M9 12l6 6M15 12l-6 6"/>',
+  crop:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 2v5H2M15 22v-5h7"/>',
   extract:'<rect x="4" y="4" width="11" height="15" rx="2"/><path d="M9 9h11v12H9M12 14h5M14.5 11.5v5"/>',
   organize:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7M17.5 14v7"/>',
   scan:'<path d="M4 8V5a2 2 0 0 1 2-2h3M15 3h3a2 2 0 0 1 2 2v3M20 16v3a2 2 0 0 1-2 2h-3M9 21H6a2 2 0 0 1-2-2v-3M3 12h18M8 16h8"/>',
@@ -42,6 +43,7 @@ const categories = [
   {name:'Convert from PDF', slug:'from-pdf', color:'violet', items:[
     ['pdf-jpg','PDF to JPG','Export each PDF page as a JPG.','image']]},
   {name:'Edit PDF', slug:'edit', color:'cyan', items:[
+    ['crop','Crop PDF','Adjust the visible area of PDF pages.','crop'],
     ['rotate','Rotate PDF','Rotate all or selected pages.','rotate'],
     ['page-numbers','Add page numbers','Number PDF pages automatically.','numbers'],
     ['watermark','Add watermark','Place a text watermark on pages.','watermark']]},
@@ -51,7 +53,7 @@ const categories = [
 ];
 
 const tools = Object.fromEntries(categories.flatMap(c=>c.items.map(([id,title,description,icon]) => [id,{id,title,description,icon,category:c.name,color:c.color}])));
-const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','rotate','page-numbers','watermark','unlock','protect']);
+const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','crop','rotate','page-numbers','watermark','unlock','protect']);
 const officeTools = new Set(['word-pdf','powerpoint-pdf','excel-pdf','html-pdf']);
 const imageTools = new Set(['jpg-pdf','scan-pdf']);
 const acceptMap = {'word-pdf':'.doc,.docx,.odt,.rtf','powerpoint-pdf':'.ppt,.pptx,.odp','excel-pdf':'.xls,.xlsx,.ods,.csv','html-pdf':'.html,.htm','jpg-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff','scan-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff'};
@@ -123,6 +125,27 @@ function toolOptions(id){
     case 'extract':
       s=field('Pages to extract','ranges','1-3, 5, 8-10','', 'Click the page previews or enter page numbers. Select at least one page.')+check('Save each comma-separated range as its own PDF','separate',false);
       break;
+    case 'crop':
+      s=selection('Apply crop to','crop_scope',[
+        ['individual','Individual pages - different crop areas'],
+        ['current','Current page'],
+        ['ranges','Selected pages'],
+        ['all','All pages']
+      ],'individual')+
+      when('crop_scope','ranges',
+        field(
+          'Page numbers',
+          'crop_ranges',
+          '1, 3-5',
+          '',
+          'Apply the same crop area to these pages.'
+        )
+      )+
+      '<div class="setting-note">' +
+      'Choose a page, then draw a rectangle around the area to keep. ' +
+      'Cropping changes what is visible but does not securely erase hidden content.' +
+      '</div>';
+      break;
     case 'organize':
       s='<div class="setting-note">Add one or more PDFs. Every page appears below in a single grid. Drag pages between files to reorder, ↻ rotates individual pages and × deletes pages. Save to produce one combined PDF.</div>';
       break;
@@ -173,8 +196,8 @@ function applyVisibility(){
   });
 }
 
-const singleFileTools = new Set(['split','remove','extract','rotate']);
-const previewTools = new Set(['organize','remove','extract','rotate']);
+const singleFileTools = new Set(['split','remove','extract','rotate','crop']);
+const previewTools = new Set(['organize','remove','extract','rotate','crop']);
 
 function openTool(id){
   const t=tools[id];
@@ -200,14 +223,27 @@ function openTool(id){
   $('addFolder').hidden=singleFileTools.has(id);
   $('addMore').hidden=singleFileTools.has(id);
   $('pageOrganizer').hidden=!previewTools.has(id);
-  $('previewTitle').textContent=id==='organize'?'Arrange pages':id==='remove'?'Select pages to remove':id==='extract'?'Select pages to extract':id==='rotate'?'Rotate individual pages':'Preview pages';
-  $('previewHint').textContent=id==='organize'?'Drag to reorder; rotate or delete each page. Pages from all PDFs appear together.':id==='remove'?'Click any page to mark or unmark it for removal. The field on the right updates automatically.':id==='extract'?'Click the pages you want to extract. Selected pages are highlighted in blue.':id==='rotate'?'Use ? or ? under each page to rotate it anticlockwise or clockwise. Changes are saved per page.':'';
+  $('previewTitle').textContent=id==='crop'?'Select a page to crop':id==='organize'?'Arrange pages':id==='remove'?'Select pages to remove':id==='extract'?'Select pages to extract':id==='rotate'?'Rotate individual pages':'Preview pages';
+  $('previewHint').textContent=id==='crop'?'Click a page thumbnail, then draw the crop area in the larger preview.':id==='organize'?'Drag to reorder; rotate or delete each page.':id==='remove'?'Click pages to mark or unmark them for removal.':id==='extract'?'Click pages to select them for extraction.':id==='rotate'?'Rotate pages using the controls below each preview.':'';
   $('restorePages').textContent=(id==='remove'||id==='extract')?'Clear selection':'Reset page changes';
-  $('runLabel').textContent=id==='merge'?'Merge PDFs':id==='organize'?'Save organized PDF':id==='pdf-jpg'?'Convert to JPG':id==='remove'?'Remove selected pages':id==='extract'?'Extract pages':'Process files';
+  $('runLabel').textContent=id==='crop'?'Crop PDF':id==='merge'?'Merge PDFs':id==='organize'?'Save organized PDF':id==='pdf-jpg'?'Convert to JPG':id==='remove'?'Remove selected pages':id==='extract'?'Extract pages':'Process files';
   $('officeNote').textContent=officeTools.has(id)?(state.officeAvailable?'LibreOffice available; local Office or browser fallback is also supported.':'Local Microsoft Office or Edge/Chromium can be used as a fallback.'):'Output saved through your browser.';
   $('alertBox').hidden=true;
   $('successBox').hidden=true;
   if(id==='extract')$('restorePages').textContent='Clear selection';
+  state.cropRect=null;
+  state.cropSharedRect=null;
+  state.cropRects={};
+  state.cropPage=0;
+  state.cropLoading=false;
+
+  ensureCropEditor();
+
+  const cropEditor=$('cropEditor');
+  if(cropEditor){
+    cropEditor.hidden=id!=='crop'||!state.files.length;
+  }
+
   renderFiles();
   window.scrollTo({top:0,behavior:'instant'});
 }
@@ -292,7 +328,12 @@ function renderFiles(){
     if(act==='down'&&i<state.files.length-1)[state.files[i+1],state.files[i]]=[state.files[i],state.files[i+1]];
     renderFiles();
   }));
-  $('runButton').disabled=state.working||!state.files.length||(previewTools.has(state.tool)&&(!state.previewComplete||state.previewBusy))||(state.tool==='extract'&&(state.removed.size===0||!$('settingsForm').elements.ranges.validity.valid));
+  $('runButton').disabled=state.working||!state.files.length||(previewTools.has(state.tool)&&(!state.previewComplete||state.previewBusy))||(state.tool==='extract'&&(state.removed.size===0||!$('settingsForm').elements.ranges.validity.valid))||(state.tool==='crop'&&(
+      state.cropLoading||
+      (options().crop_scope==='individual'
+        ?Object.keys(state.cropRects||{}).length===0
+        :!state.cropRect)
+    ));
 }
 
 function showError(message){
@@ -410,6 +451,61 @@ async function run(){
     }
   }
 
+  if(state.tool==='crop'){
+    if(state.previewBusy||!state.previewComplete){
+      showError('Wait for page previews to load.');
+      return;
+    }
+
+    if(opts.crop_scope==='individual'){
+      const entries=Object.entries(state.cropRects||{});
+
+      if(!entries.length){
+        showError('Draw crop areas on at least one page.');
+        return;
+      }
+
+      opts.crop_pages=entries.map(([page,rect])=>({
+        page:Number(page),
+        rect:[
+          rect.x0,rect.y0,
+          rect.x1,rect.y1
+        ]
+      }));
+
+    }else{
+      if(!state.cropRect){
+        showError('Draw a crop rectangle first.');
+        return;
+      }
+
+      if(opts.crop_scope==='ranges'){
+        try{
+          if(!String(opts.crop_ranges||'').trim()){
+            throw new Error('Enter the pages to crop.');
+          }
+
+          parsePageNumbers(
+            opts.crop_ranges,
+            state.totalPages
+          );
+        }catch(error){
+          showError(error.message);
+          return;
+        }
+      }
+
+      opts.crop_rect=[
+        state.cropRect.x0,
+        state.cropRect.y0,
+        state.cropRect.x1,
+        state.cropRect.y1
+      ];
+
+      opts.crop_page=state.cropPage;
+    }
+  }
+
   data.append('options',JSON.stringify(opts));
   toggleLoading(true,`Working on ${state.files.length} file${state.files.length===1?'':'s'}…`);
   $('alertBox').hidden=true;
@@ -517,6 +613,19 @@ function syncRemoveFromField(){
 }
 
 function resetOrganizer(){
+  state.cropRect=null;
+  state.cropSharedRect=null;
+  state.cropRects={};
+  state.cropPage=0;
+  state.cropLoading=false;
+  cropPreviewToken++;
+
+  if($('cropEditor')){
+    $('cropEditor').dataset.page='';
+    $('cropLargeImage').removeAttribute('src');
+    $('cropEditor').hidden=true;
+  }
+
   state.previewGeneration++;
   state.pages=[];
   state.totalPages=0;
@@ -675,6 +784,33 @@ function renderPages(){
       '<p class="extract-empty">Upload a PDF to preview its pages and select the ones you need.</p>';
   }
 
+  if(state.tool==='crop'){
+    $('thumbGrid').querySelectorAll('[data-page-tile]')
+      .forEach(tile=>{
+        const pageIndex=Number(tile.dataset.pageTile);
+
+        tile.classList.toggle(
+          'crop-active',
+          pageIndex===state.cropPage
+        );
+
+        tile.classList.toggle(
+          'crop-configured',
+          options().crop_scope==='individual'&&
+          !!state.cropRects[pageIndex]
+        );
+
+        tile.tabIndex=0;
+        tile.setAttribute('role','button');
+        tile.setAttribute(
+          'aria-label',
+          'Crop page '+(Number(tile.dataset.pageTile)+1)
+        );
+      });
+
+    refreshCropEditor();
+  }
+
   renderPageFooter();
 }
 
@@ -716,12 +852,47 @@ function setupOrganizerEvents(){
       renderPages();
       return;
     }
-    if(state.tool==='remove'||state.tool==='extract'){
+    if(state.tool==='crop'){
+      const tile=e.target.closest('[data-page-tile]');
+
+      if(tile){
+        state.cropPage=Number(tile.dataset.pageTile);
+
+        if(options().crop_scope==='individual'){
+          state.cropRect=state.cropRects[state.cropPage]||null;
+        }else{
+          state.cropRect=state.cropSharedRect||null;
+        }
+
+        renderPages();
+        renderFiles();
+      }
+
+    }else if(state.tool==='remove'||state.tool==='extract'){
       const tile=e.target.closest('[data-page-tile]');
       if(tile)toggleRemove(+tile.dataset.pageTile);
     }
   });
   grid.addEventListener('keydown',e=>{
+    if(state.tool==='crop'&&(e.key==='Enter'||e.key===' ')){
+      const tile=e.target.closest('[data-page-tile]');
+
+      if(tile){
+        e.preventDefault();
+        state.cropPage=Number(tile.dataset.pageTile);
+
+        if(options().crop_scope==='individual'){
+          state.cropRect=state.cropRects[state.cropPage]||null;
+        }else{
+          state.cropRect=state.cropSharedRect||null;
+        }
+
+        renderPages();
+        renderFiles();
+      }
+      return;
+    }
+
     if((state.tool==='remove'||state.tool==='extract')&&(e.key===' '||e.key==='Enter')){
       const tile=e.target.closest('[data-page-tile]');
       if(tile){
@@ -767,6 +938,313 @@ async function loadAllPages(){
     loadPreview();
   }
 }
+
+
+let cropPreviewToken=0;
+
+function cropDrawRect(){
+  const box=$('cropSelection');
+
+  if(!box)return;
+
+  const r=state.cropRect;
+
+  box.hidden=!r;
+
+  if(!r)return;
+
+  box.style.left=(r.x0*100)+'%';
+  box.style.top=(r.y0*100)+'%';
+
+  box.style.width=((r.x1-r.x0)*100)+'%';
+  box.style.height=((r.y1-r.y0)*100)+'%';
+}
+
+
+function ensureCropEditor(){
+  if($('cropEditor'))return;
+
+  const grid=$('thumbGrid');
+  if(!grid)return;
+
+  const editor=document.createElement('div');
+
+  editor.id='cropEditor';
+  editor.className='crop-editor';
+  editor.hidden=true;
+
+  editor.innerHTML=`
+    <div class="crop-editor-heading">
+      <div>
+        <strong id="cropPageLabel">Crop preview</strong>
+        <p>Draw a rectangle around the area to keep.</p>
+      </div>
+
+      <button
+        type="button"
+        id="cropReset"
+        class="outline-small">
+        Clear crop
+      </button>
+    </div>
+
+    <div class="crop-canvas-wrap">
+      <div class="crop-canvas" id="cropCanvas">
+        <img
+          id="cropLargeImage"
+          alt="Selected PDF page"
+          draggable="false">
+
+        <div
+          id="cropSelection"
+          class="crop-selection"
+          hidden></div>
+      </div>
+    </div>
+
+    <p class="crop-note">
+      Cropping hides content outside the selected area from view,
+      but that content may still be recoverable from the PDF.
+      Do not use cropping to remove sensitive information.
+    </p>
+  `;
+
+  grid.parentNode.insertBefore(editor,grid);
+
+  $('cropReset').addEventListener('click',()=>{
+    state.cropRect=null;
+
+    if(options().crop_scope==='individual'){
+      delete state.cropRects[state.cropPage];
+    }else{
+      state.cropSharedRect=null;
+    }
+
+    cropDrawRect();
+    renderPages();
+    renderFiles();
+  });
+
+  const canvas=$('cropCanvas');
+
+  let start=null;
+
+  function getPoint(event){
+    const image=$('cropLargeImage');
+    const b=image.getBoundingClientRect();
+
+    if(!b.width||!b.height)return null;
+
+    return {
+      x:Math.max(
+        0,
+        Math.min(1,(event.clientX-b.left)/b.width)
+      ),
+
+      y:Math.max(
+        0,
+        Math.min(1,(event.clientY-b.top)/b.height)
+      )
+    };
+  }
+
+  canvas.addEventListener('pointerdown',event=>{
+    if(state.tool!=='crop'||state.cropLoading)return;
+
+    const image=$('cropLargeImage');
+
+    if(!image.complete||!image.naturalWidth)return;
+
+    const p=getPoint(event);
+    if(!p)return;
+
+    event.preventDefault();
+
+    start=p;
+
+    canvas.setPointerCapture(event.pointerId);
+
+    state.cropRect={
+      x0:p.x,
+      y0:p.y,
+      x1:p.x,
+      y1:p.y
+    };
+
+    cropDrawRect();
+  });
+
+  canvas.addEventListener('pointermove',event=>{
+    if(!start)return;
+
+    const p=getPoint(event);
+    if(!p)return;
+
+    state.cropRect={
+      x0:Math.min(start.x,p.x),
+      y0:Math.min(start.y,p.y),
+      x1:Math.max(start.x,p.x),
+      y1:Math.max(start.y,p.y)
+    };
+
+    cropDrawRect();
+  });
+
+  function finish(event){
+    if(!start)return;
+
+    const p=getPoint(event);
+
+    if(p){
+      state.cropRect={
+        x0:Math.min(start.x,p.x),
+        y0:Math.min(start.y,p.y),
+        x1:Math.max(start.x,p.x),
+        y1:Math.max(start.y,p.y)
+      };
+    }
+
+    start=null;
+
+    if(state.cropRect){
+      const r=state.cropRect;
+
+      if(
+        r.x1-r.x0<.015 ||
+        r.y1-r.y0<.015
+      ){
+        state.cropRect=null;
+      }
+    }
+
+    if(options().crop_scope==='individual'){
+      if(state.cropRect){
+        state.cropRects[state.cropPage]={
+          ...state.cropRect
+        };
+      }else{
+        delete state.cropRects[state.cropPage];
+      }
+    }else{
+      state.cropSharedRect=state.cropRect
+        ?{...state.cropRect}
+        :null;
+    }
+
+    cropDrawRect();
+    renderPages();
+    renderFiles();
+  }
+
+  canvas.addEventListener('pointerup',finish);
+
+  canvas.addEventListener('pointercancel',()=>{
+    start=null;
+    state.cropRect=null;
+
+    cropDrawRect();
+    renderFiles();
+  });
+}
+
+
+async function refreshCropEditor(){
+  if(state.tool!=='crop')return;
+
+  ensureCropEditor();
+
+  const editor=$('cropEditor');
+
+  if(!state.files.length||!state.pages.length){
+    editor.hidden=true;
+    editor.dataset.page='';
+
+    $('cropPageLabel').textContent='Crop preview';
+    $('cropLargeImage').removeAttribute('src');
+
+    cropDrawRect();
+    return;
+  }
+
+  editor.hidden=false;
+
+  const index=Math.min(
+    state.cropPage,
+    state.pages.length-1
+  );
+
+  const page=state.pages[index];
+  const pageKey=String(page.i);
+
+  if(editor.dataset.page===pageKey)return;
+
+  editor.dataset.page=pageKey;
+
+  $('cropPageLabel').textContent=
+    'Page '+(page.i+1);
+
+  $('cropLargeImage').src=page.src;
+
+  cropDrawRect();
+
+  const file=state.files[0];
+  const token=++cropPreviewToken;
+
+  state.cropLoading=true;
+  renderFiles();
+
+  try{
+    const form=new FormData();
+
+    form.append('files',file,file.name);
+    form.append('start',String(page.i));
+    form.append('count','1');
+    form.append('max_size','1000');
+    form.append('password',options().password||'');
+
+    const res=await fetch('/api/inspect',{
+      method:'POST',
+      headers:{
+        'X-Paperlane-Local':'1'
+      },
+      body:form
+    });
+
+    const result=await res.json();
+
+    if(
+      !res.ok ||
+      !result.ok ||
+      !result.images?.[0]?.src
+    ){
+      throw new Error(
+        result.error||'Could not load crop preview.'
+      );
+    }
+
+    if(
+      token!==cropPreviewToken ||
+      state.tool!=='crop' ||
+      state.files[0]!==file
+    )return;
+
+    $('cropLargeImage').src=result.images[0].src;
+
+  }catch(error){
+    if(token===cropPreviewToken&&state.tool==='crop'){
+      showError(
+        error.message||'Crop preview unavailable.'
+      );
+    }
+
+  }finally{
+    if(token===cropPreviewToken){
+      state.cropLoading=false;
+      renderFiles();
+    }
+  }
+}
+
 
 function main(){
   renderDashboard();
@@ -858,6 +1336,16 @@ function main(){
   $('settingsForm').addEventListener('change',e=>{
     if(e.target.name==='rotate_mode'){
       $('pageOrganizer').hidden=state.tool==='rotate'&&e.target.value==='bulk';
+    }
+
+    if(e.target.name==='crop_scope'&&state.tool==='crop'){
+      state.cropRect=e.target.value==='individual'
+        ?(state.cropRects[state.cropPage]||null)
+        :(state.cropSharedRect||null);
+
+      cropDrawRect();
+      renderPages();
+      renderFiles();
     }
   });
   $('settingsForm').addEventListener('input',e=>{

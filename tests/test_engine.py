@@ -77,10 +77,10 @@ def call(tmp_path, tool, files, opts=None):
 
 
 def test_all_tools_present():
-    assert len(ALL_TOOLS) == 17
+    assert len(ALL_TOOLS) == 18
     assert 'jpg-pdf' in ALL_TOOLS
     assert 'scan-pdf' not in ALL_TOOLS
-    assert 'crop' not in ALL_TOOLS
+    assert 'crop' in ALL_TOOLS
 
 
 def test_removed_scan_tool_rejected(tmp_path, samples):
@@ -152,6 +152,208 @@ def test_extract(tmp_path, samples):
 
     with fitz.open(out) as d:
         assert d.page_count == 2
+
+
+
+def test_crop_single_page(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'crop',
+        [samples[0]],
+        {
+            'crop_scope':'current',
+            'crop_page':1,
+            'crop_rect':[.1,.2,.8,.9]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 4
+        assert d[0].rect.width == pytest.approx(400)
+        assert d[1].rect.width == pytest.approx(280)
+        assert d[1].rect.height == pytest.approx(350)
+        assert d[2].rect.width == pytest.approx(400)
+
+
+def test_crop_selected_pages(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'crop',
+        [samples[0]],
+        {
+            'crop_scope':'ranges',
+            'crop_ranges':'1, 3-4',
+            'crop_rect':[.25,.1,.75,.9]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d[0].rect.width == pytest.approx(200)
+        assert d[1].rect.width == pytest.approx(400)
+        assert d[2].rect.width == pytest.approx(200)
+        assert d[3].rect.width == pytest.approx(200)
+
+
+def test_crop_all_pages(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'crop',
+        [samples[0]],
+        {
+            'crop_scope':'all',
+            'crop_rect':[.1,.1,.9,.9]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 4
+
+        for p in d:
+            assert p.rect.width == pytest.approx(320)
+            assert p.rect.height == pytest.approx(400)
+
+
+def test_crop_rotated_page(tmp_path):
+    source = tmp_path / 'rotated.pdf'
+
+    with fitz.open() as d:
+        p = d.new_page(width=400,height=600)
+        p.set_rotation(90)
+        d.save(source)
+
+    out = call(
+        tmp_path,
+        'crop',
+        [source],
+        {
+            'crop_scope':'all',
+            'crop_rect':[.1,.2,.8,.9]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d[0].rotation == 90
+        assert d[0].rect.width == pytest.approx(420)
+        assert d[0].rect.height == pytest.approx(280)
+
+
+@pytest.mark.parametrize(
+    'rectangle',
+    [
+        None,
+        [],
+        [0,0,1],
+        [0,0,0,1],
+        [-.1,0,.8,1],
+        [0,0,1.2,1],
+        [0,0,float('nan'),1],
+        ['0',0,1,1],
+    ]
+)
+def test_crop_invalid_rectangle(
+    tmp_path,
+    samples,
+    rectangle
+):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {'crop_rect':rectangle}
+        )
+
+
+
+def test_crop_individual_pages(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'crop',
+        [samples[0]],
+        {
+            'crop_scope':'individual',
+            'crop_pages':[
+                {
+                    'page':0,
+                    'rect':[0,0,.5,.5]
+                },
+                {
+                    'page':2,
+                    'rect':[.25,.25,.75,.75]
+                }
+            ]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 4
+
+        assert d[0].rect.width == pytest.approx(200)
+        assert d[0].rect.height == pytest.approx(250)
+
+        assert d[1].rect.width == pytest.approx(400)
+        assert d[1].rect.height == pytest.approx(500)
+
+        assert d[2].rect.width == pytest.approx(200)
+        assert d[2].rect.height == pytest.approx(250)
+
+        assert d[3].rect.width == pytest.approx(400)
+
+
+def test_crop_individual_empty(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {
+                'crop_scope':'individual',
+                'crop_pages':[]
+            }
+        )
+
+
+def test_crop_individual_duplicate_page(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {
+                'crop_scope':'individual',
+                'crop_pages':[
+                    {'page':0,'rect':[0,0,.5,.5]},
+                    {'page':0,'rect':[0,0,.8,.8]}
+                ]
+            }
+        )
+
+
+def test_crop_invalid_scope(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {
+                'crop_scope':'invalid',
+                'crop_rect':[.1,.1,.9,.9]
+            }
+        )
+
+
+def test_crop_invalid_page(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {
+                'crop_scope':'current',
+                'crop_page':99,
+                'crop_rect':[.1,.1,.9,.9]
+            }
+        )
 
 
 def test_organize(tmp_path, samples):
@@ -379,7 +581,7 @@ def test_local_http_api(tmp_path, samples):
     ) as client:
         health = client.get('/api/health')
         assert health.status_code == 200
-        assert health.json()['tools'] == 17
+        assert health.json()['tools'] == 18
 
         forbidden = client.post('/api/run/merge')
         assert forbidden.status_code == 403
@@ -881,10 +1083,6 @@ def test_rotate_rejects_invalid_per_page(
                 ]
             }
         )
-
-
-def test_crop_removed():
-    assert 'crop' not in ALL_TOOLS
 
 
 def test_progress_callback(tmp_path, samples):

@@ -14,7 +14,7 @@ from PIL import Image, ImageOps
 
 PDF_TOOLS = {
     'merge', 'split', 'remove', 'extract', 'organize', 'compress',
-    'pdf-jpg', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
+    'pdf-jpg', 'crop', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
 }
 
 IMAGE_TOOLS = {'jpg-pdf'}
@@ -477,6 +477,152 @@ def tool_single(
             return output
 
         doc.select(flat_unique(groups))
+
+    elif tool == 'crop':
+        scope = str(
+            opts.get('crop_scope', 'current')
+        )
+
+        def validate_rect(raw):
+            if (
+                not isinstance(raw, (list, tuple)) or
+                len(raw) != 4 or
+                any(
+                    isinstance(v, bool) or
+                    not isinstance(v, (int, float)) or
+                    not math.isfinite(v)
+                    for v in raw
+                )
+            ):
+                raise ToolError(
+                    'Choose a valid crop rectangle.'
+                )
+
+            x0, y0, x1, y1 = map(float, raw)
+
+            if not (
+                0 <= x0 < x1 <= 1 and
+                0 <= y0 < y1 <= 1 and
+                x1-x0 >= .015 and
+                y1-y0 >= .015
+            ):
+                raise ToolError(
+                    'Crop area is too small or invalid.'
+                )
+
+            return x0, y0, x1, y1
+
+        if scope == 'individual':
+            entries = opts.get('crop_pages')
+
+            if not isinstance(entries, list) or not entries:
+                doc.close()
+                raise ToolError(
+                    'Select at least one page to crop.'
+                )
+
+            work = []
+            seen = set()
+
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    doc.close()
+                    raise ToolError('Invalid crop page entry.')
+
+                i = entry.get('page')
+
+                if (
+                    isinstance(i, bool) or
+                    not isinstance(i, int) or
+                    not 0 <= i < n or
+                    i in seen
+                ):
+                    doc.close()
+                    raise ToolError('Invalid or repeated crop page.')
+
+                rect = validate_rect(entry.get('rect'))
+                seen.add(i)
+                work.append((i, rect))
+
+        else:
+            rect = validate_rect(
+                opts.get('crop_rect')
+            )
+
+            if scope == 'current':
+                i = opts.get('crop_page', 0)
+
+                if (
+                    isinstance(i, bool) or
+                    not isinstance(i, int) or
+                    not 0 <= i < n
+                ):
+                    doc.close()
+                    raise ToolError('Invalid page for cropping.')
+
+                indices = [i]
+
+            elif scope == 'ranges':
+                indices = flat_unique(
+                    parse_groups(
+                        str(opts.get('crop_ranges', '')),
+                        n
+                    )
+                )
+
+            elif scope == 'all':
+                indices = list(range(n))
+
+            else:
+                doc.close()
+                raise ToolError('Invalid crop scope.')
+
+            work = [(i, rect) for i in indices]
+
+        for j, (i, rect) in enumerate(work, 1):
+            page = doc[i]
+            x0, y0, x1, y1 = rect
+
+            visible = page.rect
+
+            region = fitz.Rect(
+                x0*visible.width,
+                y0*visible.height,
+                x1*visible.width,
+                y1*visible.height
+            )
+
+            region = region * page.derotation_matrix
+            offset = page.cropbox_position
+
+            region = fitz.Rect(
+                region.x0+offset.x,
+                region.y0+offset.y,
+                region.x1+offset.x,
+                region.y1+offset.y
+            )
+
+            region = region & page.cropbox
+            region = region & page.mediabox
+
+            if (
+                region.is_empty or
+                region.width < 2 or
+                region.height < 2
+            ):
+                doc.close()
+                raise ToolError(
+                    'Crop area is invalid on page '
+                    + str(i+1)
+                )
+
+            page.set_cropbox(region)
+
+            if progress:
+                progress(
+                    10+75*j/len(work),
+                    f'Cropped {j} of {len(work)} pages'
+                )
 
     elif tool == 'organize':
         pages = opts.get('pages')
@@ -1048,6 +1194,7 @@ def process(
                 'organize': '_organized',
                 'compress': '_compressed',
                 'rotate': '_rotated',
+                'crop': '_cropped',
                 'page-numbers': '_numbered',
                 'watermark': '_watermarked',
                 'unlock': '_unlocked',

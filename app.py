@@ -99,7 +99,7 @@ def check_inputs(tool, uploads):
             raise ToolError(f'{f.filename or "Unnamed file"} is not supported. Allowed: {", ".join(sorted(exts))}')
     if tool == 'merge' and len(uploads) < 2:
         raise ToolError('Select at least two PDF files to merge.')
-    if tool in ('split','remove','extract') and len(uploads) != 1:
+    if tool in ('split','remove','extract','crop') and len(uploads) != 1:
         raise ToolError(f'{tool.title()} PDF accepts exactly one PDF. Select one file.')
 
 
@@ -206,13 +206,23 @@ async def inspect_pdf(request: Request):
         paths,_=await store_files(uploads[:1],tmp)
         start=max(0,int(form.get('start','0')))
         count=min(48,max(1,int(form.get('count','36'))))
+        max_size=min(
+            1100,
+            max(220,int(form.get('max_size','220')))
+        )
         pwd=str(form.get('password',''))
         with get_pdf(paths[0],pwd) as doc:
             total=doc.page_count
             imgs=[]
             for i in range(start,min(start+count,total)):
                 page=doc[i]
-                scale=min(.4,220/max(page.rect.width,page.rect.height))
+                scale=min(
+                    2.0 if max_size>220 else .4,
+                    max_size/max(
+                        page.rect.width,
+                        page.rect.height
+                    )
+                )
                 pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False,colorspace=fitz.csRGB)
                 with Image.frombytes('RGB',(pix.width,pix.height),pix.samples) as img:
                     b=io.BytesIO()
