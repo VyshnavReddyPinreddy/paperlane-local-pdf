@@ -100,7 +100,7 @@ def check_inputs(tool, uploads):
             raise ToolError(f'{f.filename or "Unnamed file"} is not supported. Allowed: {", ".join(sorted(exts))}')
     if tool == 'merge' and len(uploads) < 2:
         raise ToolError('Select at least two PDF files to merge.')
-    if tool in ('split','remove','extract','crop','pdf-text') and len(uploads) != 1:
+    if tool in ('split','remove','extract','crop','pdf-text','remove-metadata') and len(uploads) != 1:
         raise ToolError(f'{tool.title()} PDF accepts exactly one PDF. Select one file.')
 
 
@@ -223,6 +223,35 @@ async def download(token: str):
     return FileResponse(path,filename=filename,media_type=(
         'text/plain; charset=utf-8' if filename.lower().endswith('.txt') else 'application/zip' if filename.lower().endswith('.zip') else 'application/pdf'
         if filename.lower().endswith('.pdf') else 'application/octet-stream'))
+
+
+@app.post('/api/metadata')
+async def inspect_metadata(request: Request):
+    temp=Path(tempfile.mkdtemp(prefix='paperlane_metadata_'))
+    try:
+        form,uploads=await uploaded_parts(request)
+        if len(uploads)!=1 or Path(uploads[0].filename or '').suffix.lower()!='.pdf':
+            raise ToolError('Choose exactly one PDF.')
+        paths,_=await store_files(uploads,temp)
+        with get_pdf(paths[0],str(form.get('password',''))) as doc:
+            metadata=doc.metadata or {}
+            labels=(
+                ('title','Title'), ('author','Author'),
+                ('subject','Subject'), ('keywords','Keywords'),
+                ('creator','Created with'), ('producer','PDF producer'),
+                ('creationDate','Creation date'),
+                ('modDate','Modified date'), ('trapped','Trapped')
+            )
+            fields=[{'label':label,'value':str(metadata.get(key,''))[:2000]}
+                    for key,label in labels if metadata.get(key)]
+            xmp=bool(doc.get_xml_metadata())
+        return {'ok':True,'fields':fields,'xmp':xmp}
+    except ToolError as ex:
+        return JSONResponse({'error':str(ex)},status_code=400)
+    except Exception as ex:
+        return JSONResponse({'error':f'Could not read PDF properties: {ex}'},status_code=500)
+    finally:
+        shutil.rmtree(temp,ignore_errors=True)
 
 
 @app.post('/api/inspect')

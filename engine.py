@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 PDF_TOOLS = {
     'merge', 'split', 'remove', 'extract', 'organize', 'compress',
     'pdf-jpg', 'pdf-text', 'crop', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
+    'remove-metadata',
 }
 
 IMAGE_TOOLS = {'jpg-pdf'}
@@ -392,6 +393,48 @@ def tool_single(
     n = doc.page_count
     out = dest_dir / (base + '.pdf')
 
+    if tool == 'remove-metadata':
+        # Clear ordinary Info dictionary fields and document-level XMP.
+        # Detach the trailer /Info reference too: keeping that reference
+        # may expose old fields in some PDF readers and unusual PDFs.
+        doc.set_metadata({})
+        doc.del_xml_metadata()
+        doc.xref_set_key(-1, 'Info', 'null')
+        if progress:
+            progress(75, 'Removing document metadata')
+
+        save_pdf(doc, out)  # Saves a new PDF; never edits the input.
+
+        # Reopen the actual output, not the in-memory document.
+        try:
+            with fitz.open(str(out)) as verified:
+                fields = (
+                    'title', 'author', 'subject', 'keywords',
+                    'creator', 'producer', 'creationDate',
+                    'modDate', 'trapped'
+                )
+                remaining = [k for k in fields
+                             if (verified.metadata or {}).get(k)]
+                xmp = bool(verified.get_xml_metadata())
+                info_type, info_value = verified.xref_get_key(-1, 'Info')
+                if remaining or xmp or info_type != 'null':
+                    errors = remaining[:]
+                    if xmp:
+                        errors.append('XMP metadata')
+                    if info_type != 'null':
+                        errors.append('PDF trailer Info')
+                    raise ToolError(
+                        'Metadata cleanup verification failed: '
+                        + ', '.join(errors)
+                    )
+        except Exception:
+            out.unlink(missing_ok=True)
+            raise
+
+        if progress:
+            progress(88, 'Metadata removal verified')
+        return [out]
+
     if tool == 'split':
         mode = str(opts.get('mode', 'every'))
         if mode == 'every':
@@ -432,7 +475,7 @@ def tool_single(
         doc.close()
         return output
 
-    if tool == 'remove':
+    elif tool == 'remove':
         gone = set(flat_unique(
             parse_groups(
                 str(opts.get('ranges', '')), n
@@ -1022,6 +1065,9 @@ def process(
             'Choose at least one input file.'
         )
 
+    if tool == 'remove-metadata' and len(inputs) != 1:
+        raise ToolError('Choose exactly one PDF to remove metadata.')
+
     outdir = tmp / 'outputs'
     outdir.mkdir(exist_ok=True)
     results = []
@@ -1258,6 +1304,7 @@ def process(
                 'compress': '_compressed',
                 'rotate': '_rotated',
                 'crop': '_cropped',
+                'remove-metadata': '_metadata_removed',
                 'page-numbers': '_numbered',
                 'watermark': '_watermarked',
                 'unlock': '_unlocked',

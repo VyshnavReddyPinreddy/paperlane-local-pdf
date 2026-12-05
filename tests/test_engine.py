@@ -77,10 +77,84 @@ def call(tmp_path, tool, files, opts=None):
 
 
 def test_all_tools_present():
-    assert len(ALL_TOOLS) == 19
+    assert len(ALL_TOOLS) == 20
     assert 'jpg-pdf' in ALL_TOOLS
     assert 'scan-pdf' not in ALL_TOOLS
     assert 'crop' in ALL_TOOLS
+
+
+def test_remove_metadata_document_info_and_xmp(tmp_path):
+    src=tmp_path/'private_properties.pdf'
+    with fitz.open() as doc:
+        page=doc.new_page(width=400,height=500)
+        page.insert_text((35,60),'This page content must stay.')
+        doc.set_metadata({
+            'title':'Confidential title',
+            'author':'Author Name',
+            'subject':'Private subject',
+            'keywords':'internal,test',
+            'creator':'Original app',
+            'producer':'Original producer',
+            'creationDate':'D:20260301000000',
+            'modDate':'D:20260302000000',
+        })
+        doc.set_xml_metadata(
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+            '<creator>Hidden user</creator></x:xmpmeta>'
+        )
+        doc.save(src)
+
+    out=call(tmp_path,'remove-metadata',[src])
+    assert out.name.endswith('_metadata_removed.pdf')
+    with fitz.open(src) as original:
+        assert original.metadata['author']=='Author Name'
+        assert original.get_xml_metadata()
+    with fitz.open(out) as cleaned:
+        assert cleaned.page_count==1
+        assert 'This page content must stay.' in cleaned[0].get_text()
+        assert cleaned[0].rect.width==pytest.approx(400)
+        assert cleaned.get_xml_metadata()==''
+        for field in (
+            'title','author','subject','keywords','creator',
+            'producer','creationDate','modDate','trapped'
+        ):
+            assert not cleaned.metadata.get(field)
+
+
+def test_remove_metadata_already_clean(tmp_path, samples):
+    out=call(tmp_path,'remove-metadata',[samples[0]])
+    with fitz.open(out) as doc:
+        assert doc.page_count==4
+        assert 'Unique source page 1' in doc[0].get_text()
+
+
+def test_remove_metadata_rejects_multiple_inputs(tmp_path, samples):
+    with pytest.raises(ToolError,match='exactly one'):
+        call(tmp_path,'remove-metadata',[samples[0],samples[1]])
+
+
+def test_metadata_inspection_api(tmp_path):
+    from fastapi.testclient import TestClient
+    from app import app
+    src=tmp_path/'preview_info.pdf'
+    with fitz.open() as doc:
+        doc.new_page().insert_text((40,50),'Preserved')
+        doc.set_metadata({'title':'Proposal','author':'Example Author'})
+        doc.set_xml_metadata('<meta>Example private metadata</meta>')
+        doc.save(src)
+    with TestClient(app,base_url='http://127.0.0.1:8765') as client:
+        payload={'files':(src.name,src.read_bytes(),'application/pdf')}
+        r=client.post('/api/metadata',
+                      headers={'X-Paperlane-Local':'1'},files=payload)
+        assert r.status_code==200,r.text
+        obj=r.json()
+        assert obj['ok'] is True
+        assert obj['xmp'] is True
+        fields={v['label']:v['value'] for v in obj['fields']}
+        assert fields['Title']=='Proposal'
+        assert fields['Author']=='Example Author'
+        rejected=client.post('/api/metadata',files=payload)
+        assert rejected.status_code==403
 
 
 def test_removed_scan_tool_rejected(tmp_path, samples):
@@ -640,7 +714,7 @@ def test_local_http_api(tmp_path, samples):
     ) as client:
         health = client.get('/api/health')
         assert health.status_code == 200
-        assert health.json()['tools'] == 19
+        assert health.json()['tools'] == 20
 
         forbidden = client.post('/api/run/merge')
         assert forbidden.status_code == 403

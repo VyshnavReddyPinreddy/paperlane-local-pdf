@@ -20,6 +20,7 @@ const icons = {
   numbers:'<path d="M4 5h7M4 11h7M4 17h7M16 5h4v5h-4V5Zm0 8h4v5h-4v-5Z"/>',
   watermark:'<path d="M4 19h16M7 15l3-10h4l3 10M8 12h8M3 22l18-18"/>',
   unlock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/><circle cx="12" cy="16" r="1"/>',
+  metadata:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3M15 15l4 4m0-4-4 4"/>',
   protect:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>',
 };
 
@@ -51,11 +52,12 @@ const categories = [
     ['watermark','Add watermark','Place a text watermark on pages.','watermark']]},
   {name:'PDF Security', slug:'security', color:'rose', items:[
     ['unlock','Unlock PDF','Remove a password you know.','unlock'],
-    ['protect','Protect PDF','Add AES-256 PDF password protection.','protect']]}
+    ['protect','Protect PDF','Add AES-256 PDF password protection.','protect'],
+    ['remove-metadata','Remove PDF Metadata','Remove document properties and XMP metadata.','metadata']]}
 ];
 
 const tools = Object.fromEntries(categories.flatMap(c=>c.items.map(([id,title,description,icon]) => [id,{id,title,description,icon,category:c.name,color:c.color}])));
-const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','pdf-text','crop','rotate','page-numbers','watermark','unlock','protect']);
+const pdfTools = new Set(['merge','split','remove','extract','organize','compress','pdf-jpg','pdf-text','crop','rotate','page-numbers','watermark','unlock','protect','remove-metadata']);
 const officeTools = new Set(['word-pdf','powerpoint-pdf','excel-pdf','html-pdf']);
 const imageTools = new Set(['jpg-pdf','scan-pdf']);
 const acceptMap = {'word-pdf':'.doc,.docx,.odt,.rtf','powerpoint-pdf':'.ppt,.pptx,.odp','excel-pdf':'.xls,.xlsx,.ods,.csv','html-pdf':'.html,.htm','jpg-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff','scan-pdf':'image/jpeg,image/png,image/webp,image/bmp,image/tiff'};
@@ -183,6 +185,9 @@ function toolOptions(id){
     case 'watermark':
       s=field('Watermark text','text','CONFIDENTIAL','CONFIDENTIAL')+selection('Angle','angle',[['-45','Diagonal /'],['0','Horizontal'],['45','Diagonal \\'] ],'-45')+number('Font size','fontsize',48,9,140)+selection('Opacity','opacity',[['0.10','Very light (10%)'],['0.20','Light (20%)'],['0.35','Medium (35%)'],['0.55','Strong (55%)'],['0.80','Dark (80%)']],'0.20');
       break;
+    case 'remove-metadata':
+      s='<div class="setting-note">Remove standard document properties such as author, title, dates, and software information, plus the PDF\'s XMP metadata. The pages and their contents are kept. This does not erase annotations, attachments, document IDs, or all traces of identity.</div>';
+      break;
     case 'unlock':
       s=field('Current PDF password','password','Enter your known password','','Only PDFs you are authorized to open can be unlocked.','password');
       break;
@@ -209,7 +214,7 @@ function applyVisibility(){
   });
 }
 
-const singleFileTools = new Set(['split','remove','extract','rotate','crop','pdf-text']);
+const singleFileTools = new Set(['split','remove','extract','rotate','crop','pdf-text','remove-metadata']);
 const previewTools = new Set(['organize','remove','extract','rotate','crop']);
 
 function openTool(id){
@@ -239,12 +244,14 @@ function openTool(id){
   $('previewTitle').textContent=id==='crop'?'Select a page to crop':id==='organize'?'Arrange pages':id==='remove'?'Select pages to remove':id==='extract'?'Select pages to extract':id==='rotate'?'Rotate individual pages':'Preview pages';
   $('previewHint').textContent=id==='crop'?'Click a page thumbnail, then draw the crop area in the larger preview.':id==='organize'?'Drag to reorder; rotate or delete each page.':id==='remove'?'Click pages to mark or unmark them for removal.':id==='extract'?'Click pages to select them for extraction.':id==='rotate'?'Rotate pages using the controls below each preview.':'';
   $('restorePages').textContent=(id==='remove'||id==='extract')?'Clear selection':'Reset page changes';
-  $('runLabel').textContent=id==='crop'?'Crop PDF':id==='merge'?'Merge PDFs':id==='organize'?'Save organized PDF':id==='pdf-jpg'?'Convert to JPG':id==='remove'?'Remove selected pages':id==='extract'?'Extract pages':'Process files';
+  $('runLabel').textContent=id==='remove-metadata'?'Remove metadata':id==='crop'?'Crop PDF':id==='merge'?'Merge PDFs':id==='organize'?'Save organized PDF':id==='pdf-jpg'?'Convert to JPG':id==='remove'?'Remove selected pages':id==='extract'?'Extract pages':'Process files';
   $('officeNote').textContent=officeTools.has(id)?(state.officeAvailable?'LibreOffice available; local Office or browser fallback is also supported.':'Local Microsoft Office or Edge/Chromium can be used as a fallback.'):'Output saved through your browser.';
   $('alertBox').hidden=true;
   $('successBox').hidden=true;
   if(id==='extract')$('restorePages').textContent='Clear selection';
   resetTextResult();
+  ensureMetadataPanel();
+  if($('metadataPanel'))$('metadataPanel').hidden=true;
   state.cropRect=null;
   state.cropSharedRect=null;
   state.cropRects={};
@@ -302,6 +309,7 @@ function addFiles(list){
   }else state.files.push(...good);
   $('successBox').hidden=true;
   renderFiles();
+  if(state.tool==='remove-metadata')inspectMetadata();
 }
 
 function formatSize(bytes){
@@ -343,6 +351,9 @@ function renderFiles(){
     if(act==='down'&&i<state.files.length-1)[state.files[i+1],state.files[i]]=[state.files[i],state.files[i+1]];
     renderFiles();
   }));
+  if($('metadataPanel')){
+    $('metadataPanel').hidden=state.tool!=='remove-metadata'||!state.files.length;
+  }
   $('runButton').disabled=state.working||!state.files.length||(previewTools.has(state.tool)&&(!state.previewComplete||state.previewBusy))||(state.tool==='extract'&&(state.removed.size===0||!$('settingsForm').elements.ranges.validity.valid))||(state.tool==='crop'&&(
       state.cropLoading||
       (options().crop_scope==='individual'
@@ -1373,6 +1384,81 @@ function showTextResult(text,url){
   panel.scrollIntoView({block:'nearest',behavior:'smooth'});
 }
 
+
+let metadataPreviewToken=0;
+
+function ensureMetadataPanel(){
+  let panel=$('metadataPanel');
+  if(panel)return panel;
+  panel=document.createElement('section');
+  panel.id='metadataPanel';
+  panel.className='metadata-panel';
+  panel.hidden=true;
+  panel.innerHTML=`
+    <h3>Document properties</h3>
+    <p class="metadata-help">Information found in this PDF before removal.</p>
+    <p id="metadataStatus" class="metadata-status" role="status"></p>
+    <div id="metadataFields" class="metadata-fields"></div>
+    <p class="metadata-help">Removing these fields does not remove text,
+      attachments, annotations, or all potentially identifying information.</p>
+  `;
+  $('fileList').insertAdjacentElement('afterend',panel);
+  return panel;
+}
+
+async function inspectMetadata(){
+  if(state.tool!=='remove-metadata')return;
+  const panel=ensureMetadataPanel();
+  const file=state.files[0];
+  const token=++metadataPreviewToken;
+  if(!file){
+    panel.hidden=true;
+    return;
+  }
+  panel.hidden=false;
+  $('metadataStatus').textContent='Reading document properties...';
+  $('metadataFields').replaceChildren();
+  try{
+    const data=new FormData();
+    data.append('files',file,file.name);
+    data.append('password',options().password||'');
+    const response=await fetch('/api/metadata',{
+      method:'POST',headers:{'X-Paperlane-Local':'1'},body:data
+    });
+    const result=await response.json();
+    if(!response.ok||!result.ok){
+      throw new Error(result.error||'Could not read PDF metadata.');
+    }
+    if(token!==metadataPreviewToken||state.tool!=='remove-metadata'||state.files[0]!==file)return;
+    const rows=$('metadataFields');
+    const fields=Array.isArray(result.fields)?result.fields:[];
+    for(const field of fields){
+      const row=document.createElement('div');
+      row.className='metadata-row';
+      const label=document.createElement('strong');
+      label.textContent=String(field.label||'Property');
+      const value=document.createElement('span');
+      value.textContent=String(field.value||'');
+      row.append(label,value);
+      rows.append(row);
+    }
+    const xmp=document.createElement('div');
+    xmp.className='metadata-row';
+    const xmpLabel=document.createElement('strong');
+    xmpLabel.textContent='XMP metadata';
+    const xmpValue=document.createElement('span');
+    xmpValue.textContent=result.xmp?'Present (will be removed)':'Not present';
+    xmp.append(xmpLabel,xmpValue);
+    rows.append(xmp);
+    $('metadataStatus').textContent=fields.length||result.xmp
+      ?'These document properties will be cleared.'
+      :'No standard document metadata was found.';
+  }catch(error){
+    if(token!==metadataPreviewToken||state.tool!=='remove-metadata'||state.files[0]!==file)return;
+    $('metadataStatus').textContent=error.message||'Could not inspect metadata.';
+  }
+}
+
 function main(){
   renderDashboard();
   filterTools();
@@ -1463,6 +1549,7 @@ function main(){
   $('runButton').addEventListener('click',run);
   $('cancelOperationButton').addEventListener('click',requestCancellation);
   $('settingsForm').addEventListener('change',e=>{
+    if(state.tool==='remove-metadata'&&e.target.name==='password')inspectMetadata();
     if(e.target.name==='rotate_mode'){
       $('pageOrganizer').hidden=state.tool==='rotate'&&e.target.value==='bulk';
     }
