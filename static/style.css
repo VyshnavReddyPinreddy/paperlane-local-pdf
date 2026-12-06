@@ -433,6 +433,7 @@
 
 /* Redact PDF: on-page preview and canvas overlay */
 .redact-editor{
+  position:relative;isolation:isolate;z-index:0;
   margin-bottom:18px;padding:15px;border:1px solid #e0e6ef;
   border-radius:12px;background:#fff;
 }
