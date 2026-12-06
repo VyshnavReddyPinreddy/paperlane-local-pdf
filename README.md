@@ -6,6 +6,8 @@ Paperlane is a free, local PDF toolkit to merge, split, organize, convert, compr
 
 No accounts, subscriptions, cloud uploads, or daily usage limits.
 
+<img width="1896" height="3569" alt="image" src="https://github.com/user-attachments/assets/e9c1281c-b071-44fe-9c8c-3f72368d7020" />
+
 ## 📥 Download Paperlane
 
 **Windows 10/11 (64-bit)**
