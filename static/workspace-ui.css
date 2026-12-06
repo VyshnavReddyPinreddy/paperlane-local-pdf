@@ -349,11 +349,6 @@
     margin-top: 4px;
 }
 
-/* No "Drag to reorder" label under PDFs */
-.file-drag-label {
-    display: none !important;
-}
-
 /* ======================================
    REMOVE FILE BUTTON
    ====================================== */

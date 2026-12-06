@@ -244,13 +244,6 @@
             id="folderInput"
             class="sr-only">
 
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            id="cameraInput"
-            class="sr-only">
-
           <div class="file-tools">
 
             <div class="file-tools-title">
@@ -273,13 +266,6 @@
                       id="addMore"
                       class="subtle-link">
                 + Add files
-              </button>
-
-              <button type="button"
-                      id="cameraBtn"
-                      class="subtle-link"
-                      hidden>
-                Take photo
               </button>
 
               <button type="button"
@@ -331,18 +317,6 @@
             <div class="thumb-grid" id="thumbGrid"></div>
 
             <div class="preview-footer">
-
-              <button type="button"
-                      id="loadMore"
-                      class="outline-small">
-                Load more pages
-              </button>
-
-              <button type="button"
-                      id="loadAll"
-                      class="text-button">
-                Load all pages
-              </button>
 
               <span id="loadedPages"
                     class="muted-sm"></span>
@@ -425,7 +399,7 @@
 
       <span>
         paperlane<span class="brand-dot">.</span>
-        <span class="footer-version">v1.5</span>
+        <span class="footer-version">v1.7.0-dev</span>
       </span>
 
       <span>Built for privacy. Runs on localhost.</span>
@@ -441,6 +415,12 @@
        aria-live="polite">
 
     <div class="loading-card">
+
+      <button type="button"
+              id="cancelOperationButton"
+              class="cancel-operation-x"
+              aria-label="Cancel current operation"
+              title="Cancel operation">&times;</button>
 
       <span class="spinner"></span>
 

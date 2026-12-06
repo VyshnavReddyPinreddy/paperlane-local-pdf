@@ -77,10 +77,142 @@ def call(tmp_path, tool, files, opts=None):
 
 
 def test_all_tools_present():
-    assert len(ALL_TOOLS) == 17
+    assert len(ALL_TOOLS) == 21
     assert 'jpg-pdf' in ALL_TOOLS
     assert 'scan-pdf' not in ALL_TOOLS
-    assert 'crop' not in ALL_TOOLS
+    assert 'crop' in ALL_TOOLS
+
+
+def test_redact_removes_underlying_text(tmp_path):
+    src=tmp_path/'confidential.pdf'
+    with fitz.open() as doc:
+        page=doc.new_page(width=400,height=500)
+        page.insert_text((60,100),'SECRET-DATA-123',fontsize=16)
+        page.insert_text((60,320),'Keep this paragraph',fontsize=16)
+        doc.save(src)
+    out=call(tmp_path,'redact',[src],{
+        'redactions':[{'page':0,'rect':[.10,.14,.70,.23]}]
+    })
+    assert out.name.endswith('_redacted.pdf')
+    with fitz.open(src) as original:
+        assert 'SECRET-DATA-123' in original[0].get_text()
+    with fitz.open(out) as cleaned:
+        assert cleaned.page_count==1
+        text=cleaned[0].get_text()
+        assert 'SECRET-DATA-123' not in text
+        assert 'Keep this paragraph' in text
+
+
+def test_redact_different_pages_and_multiple_regions(tmp_path):
+    src=tmp_path/'source.pdf'
+    with fitz.open() as doc:
+        for i in range(3):
+            p=doc.new_page(width=400,height=500)
+            p.insert_text((50,70),f'private{i}',fontsize=15)
+            p.insert_text((50,350),f'public{i}',fontsize=15)
+        doc.save(src)
+    out=call(tmp_path,'redact',[src],{'redactions':[
+        {'page':0,'rect':[.10,.08,.5,.18]},
+        {'page':2,'rect':[.10,.08,.5,.18]},
+    ]})
+    with fitz.open(out) as doc:
+        assert 'private0' not in doc[0].get_text()
+        assert 'private1' in doc[1].get_text()
+        assert 'private2' not in doc[2].get_text()
+        assert 'public0' in doc[0].get_text()
+        assert 'public2' in doc[2].get_text()
+
+
+@pytest.mark.parametrize('entries',[
+    [],[{'page':0,'rect':[0,0,0,1]}],
+    [{'page':10,'rect':[0,0,.5,.5]}],
+    [{'page':0,'rect':['0',0,.5,.5]}],
+    [{'page':0,'rect':[0,0,float('nan'),1]}]
+])
+def test_redact_rejects_invalid_regions(tmp_path,samples,entries):
+    with pytest.raises(ToolError):
+        call(tmp_path,'redact',[samples[0]],{'redactions':entries})
+
+
+def test_redact_rejects_multi_file(tmp_path,samples):
+    with pytest.raises(ToolError,match='exactly one'):
+        call(tmp_path,'redact',[samples[0],samples[1]],{
+            'redactions':[{'page':0,'rect':[0,0,.5,.5]}]
+        })
+
+
+def test_remove_metadata_document_info_and_xmp(tmp_path):
+    src=tmp_path/'private_properties.pdf'
+    with fitz.open() as doc:
+        page=doc.new_page(width=400,height=500)
+        page.insert_text((35,60),'This page content must stay.')
+        doc.set_metadata({
+            'title':'Confidential title',
+            'author':'Author Name',
+            'subject':'Private subject',
+            'keywords':'internal,test',
+            'creator':'Original app',
+            'producer':'Original producer',
+            'creationDate':'D:20260301000000',
+            'modDate':'D:20260302000000',
+        })
+        doc.set_xml_metadata(
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
+            '<creator>Hidden user</creator></x:xmpmeta>'
+        )
+        doc.save(src)
+
+    out=call(tmp_path,'remove-metadata',[src])
+    assert out.name.endswith('_metadata_removed.pdf')
+    with fitz.open(src) as original:
+        assert original.metadata['author']=='Author Name'
+        assert original.get_xml_metadata()
+    with fitz.open(out) as cleaned:
+        assert cleaned.page_count==1
+        assert 'This page content must stay.' in cleaned[0].get_text()
+        assert cleaned[0].rect.width==pytest.approx(400)
+        assert cleaned.get_xml_metadata()==''
+        for field in (
+            'title','author','subject','keywords','creator',
+            'producer','creationDate','modDate','trapped'
+        ):
+            assert not cleaned.metadata.get(field)
+
+
+def test_remove_metadata_already_clean(tmp_path, samples):
+    out=call(tmp_path,'remove-metadata',[samples[0]])
+    with fitz.open(out) as doc:
+        assert doc.page_count==4
+        assert 'Unique source page 1' in doc[0].get_text()
+
+
+def test_remove_metadata_rejects_multiple_inputs(tmp_path, samples):
+    with pytest.raises(ToolError,match='exactly one'):
+        call(tmp_path,'remove-metadata',[samples[0],samples[1]])
+
+
+def test_metadata_inspection_api(tmp_path):
+    from fastapi.testclient import TestClient
+    from app import app
+    src=tmp_path/'preview_info.pdf'
+    with fitz.open() as doc:
+        doc.new_page().insert_text((40,50),'Preserved')
+        doc.set_metadata({'title':'Proposal','author':'Example Author'})
+        doc.set_xml_metadata('<meta>Example private metadata</meta>')
+        doc.save(src)
+    with TestClient(app,base_url='http://127.0.0.1:8765') as client:
+        payload={'files':(src.name,src.read_bytes(),'application/pdf')}
+        r=client.post('/api/metadata',
+                      headers={'X-Paperlane-Local':'1'},files=payload)
+        assert r.status_code==200,r.text
+        obj=r.json()
+        assert obj['ok'] is True
+        assert obj['xmp'] is True
+        fields={v['label']:v['value'] for v in obj['fields']}
+        assert fields['Title']=='Proposal'
+        assert fields['Author']=='Example Author'
+        rejected=client.post('/api/metadata',files=payload)
+        assert rejected.status_code==403
 
 
 def test_removed_scan_tool_rejected(tmp_path, samples):
@@ -153,6 +285,232 @@ def test_extract(tmp_path, samples):
     with fitz.open(out) as d:
         assert d.page_count == 2
 
+
+
+def test_crop_single_page(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'crop',
+        [samples[0]],
+        {
+            'crop_scope':'current',
+            'crop_page':1,
+            'crop_rect':[.1,.2,.8,.9]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 4
+        assert d[0].rect.width == pytest.approx(400)
+        assert d[1].rect.width == pytest.approx(280)
+        assert d[1].rect.height == pytest.approx(350)
+        assert d[2].rect.width == pytest.approx(400)
+
+
+def test_crop_selected_pages(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'crop',
+        [samples[0]],
+        {
+            'crop_scope':'ranges',
+            'crop_ranges':'1, 3-4',
+            'crop_rect':[.25,.1,.75,.9]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d[0].rect.width == pytest.approx(200)
+        assert d[1].rect.width == pytest.approx(400)
+        assert d[2].rect.width == pytest.approx(200)
+        assert d[3].rect.width == pytest.approx(200)
+
+
+def test_crop_all_pages(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'crop',
+        [samples[0]],
+        {
+            'crop_scope':'all',
+            'crop_rect':[.1,.1,.9,.9]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 4
+
+        for p in d:
+            assert p.rect.width == pytest.approx(320)
+            assert p.rect.height == pytest.approx(400)
+
+
+def test_crop_rotated_page(tmp_path):
+    source = tmp_path / 'rotated.pdf'
+
+    with fitz.open() as d:
+        p = d.new_page(width=400,height=600)
+        p.set_rotation(90)
+        d.save(source)
+
+    out = call(
+        tmp_path,
+        'crop',
+        [source],
+        {
+            'crop_scope':'all',
+            'crop_rect':[.1,.2,.8,.9]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d[0].rotation == 90
+        assert d[0].rect.width == pytest.approx(420)
+        assert d[0].rect.height == pytest.approx(280)
+
+
+@pytest.mark.parametrize(
+    'rectangle',
+    [
+        None,
+        [],
+        [0,0,1],
+        [0,0,0,1],
+        [-.1,0,.8,1],
+        [0,0,1.2,1],
+        [0,0,float('nan'),1],
+        ['0',0,1,1],
+    ]
+)
+def test_crop_invalid_rectangle(
+    tmp_path,
+    samples,
+    rectangle
+):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {'crop_rect':rectangle}
+        )
+
+
+
+def test_crop_individual_pages(tmp_path, samples):
+    out = call(
+        tmp_path,
+        'crop',
+        [samples[0]],
+        {
+            'crop_scope':'individual',
+            'crop_pages':[
+                {
+                    'page':0,
+                    'rect':[0,0,.5,.5]
+                },
+                {
+                    'page':2,
+                    'rect':[.25,.25,.75,.75]
+                }
+            ]
+        }
+    )
+
+    with fitz.open(out) as d:
+        assert d.page_count == 4
+
+        assert d[0].rect.width == pytest.approx(200)
+        assert d[0].rect.height == pytest.approx(250)
+
+        assert d[1].rect.width == pytest.approx(400)
+        assert d[1].rect.height == pytest.approx(500)
+
+        assert d[2].rect.width == pytest.approx(200)
+        assert d[2].rect.height == pytest.approx(250)
+
+        assert d[3].rect.width == pytest.approx(400)
+
+
+def test_crop_individual_empty(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {
+                'crop_scope':'individual',
+                'crop_pages':[]
+            }
+        )
+
+
+def test_crop_individual_duplicate_page(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {
+                'crop_scope':'individual',
+                'crop_pages':[
+                    {'page':0,'rect':[0,0,.5,.5]},
+                    {'page':0,'rect':[0,0,.8,.8]}
+                ]
+            }
+        )
+
+
+def test_crop_invalid_scope(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {
+                'crop_scope':'invalid',
+                'crop_rect':[.1,.1,.9,.9]
+            }
+        )
+
+
+def test_crop_invalid_page(tmp_path, samples):
+    with pytest.raises(ToolError):
+        call(
+            tmp_path,
+            'crop',
+            [samples[0]],
+            {
+                'crop_scope':'current',
+                'crop_page':99,
+                'crop_rect':[.1,.1,.9,.9]
+            }
+        )
+
+
+
+def test_pdf_text_direct(tmp_path, samples):
+    output=call(tmp_path,'pdf-text',[samples[0]],{'text_mode':'direct'})
+    value=output.read_text(encoding='utf-8')
+    assert output.suffix == '.txt'
+    assert 'Unique source page 1' in value
+    assert 'Unique source page 4' in value
+    assert '--- Page 2 ---' in value
+
+
+def test_pdf_text_auto_extracts_existing_text(tmp_path, samples):
+    output = call(tmp_path, 'pdf-text', [samples[0]], {'text_mode': 'auto'})
+    assert 'Unique source page 3' in output.read_text(encoding='utf-8')
+
+
+def test_pdf_text_invalid_mode(tmp_path, samples):
+    with pytest.raises(ToolError,match='Invalid text extraction'):
+        call(tmp_path,'pdf-text',[samples[0]],{'text_mode':'wrong'})
+
+
+def test_pdf_text_requires_one_input(tmp_path,samples):
+    with pytest.raises(ToolError,match='exactly one'):
+        call(tmp_path,'pdf-text',[samples[0],samples[1]],{'text_mode':'direct'})
 
 def test_organize(tmp_path, samples):
     out = call(
@@ -369,6 +727,41 @@ def test_batch(tmp_path, samples):
         assert len(z.namelist()) == 2
 
 
+def test_cancel_operation_api(tmp_path, samples):
+    from fastapi.testclient import TestClient
+    from app import app
+
+    job_id = 'b' * 32
+    with TestClient(app,base_url='http://127.0.0.1:8765') as client:
+        bad = client.post(
+            '/api/cancel/invalid',
+            headers={'X-Paperlane-Local':'1'}
+        )
+        assert bad.status_code == 404
+
+        cancel = client.post(
+            '/api/cancel/' + job_id,
+            headers={'X-Paperlane-Local':'1'}
+        )
+        assert cancel.status_code == 200
+        assert cancel.json()['ok'] is True
+
+        source = samples[0]
+        response = client.post(
+            '/api/run/pdf-text',
+            headers={
+                'X-Paperlane-Local':'1',
+                'X-Paperlane-Job':job_id
+            },
+            files={'files':(
+                source.name,source.read_bytes(),'application/pdf'
+            )},
+            data={'options':'{"text_mode":"direct"}'}
+        )
+        assert response.status_code == 400
+        assert response.json()['error'] == 'Operation cancelled.'
+
+
 def test_local_http_api(tmp_path, samples):
     from fastapi.testclient import TestClient
     from app import app
@@ -379,7 +772,7 @@ def test_local_http_api(tmp_path, samples):
     ) as client:
         health = client.get('/api/health')
         assert health.status_code == 200
-        assert health.json()['tools'] == 17
+        assert health.json()['tools'] == 21
 
         forbidden = client.post('/api/run/merge')
         assert forbidden.status_code == 403
@@ -881,10 +1274,6 @@ def test_rotate_rejects_invalid_per_page(
                 ]
             }
         )
-
-
-def test_crop_removed():
-    assert 'crop' not in ALL_TOOLS
 
 
 def test_progress_callback(tmp_path, samples):

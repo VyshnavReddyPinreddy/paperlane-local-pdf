@@ -5,7 +5,6 @@ import atexit
 import base64
 import io
 import json
-import os
 import re
 import secrets
 import shutil
@@ -18,7 +17,7 @@ from pathlib import Path
 import pymupdf as fitz
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from starlette.datastructures import UploadFile as StarletteUploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from starlette.concurrency import run_in_threadpool
@@ -34,6 +33,7 @@ app.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
 _jobs: dict[str,tuple[Path,Path,str,float]] = {}
 _lock = threading.Lock()
 _progress: dict[str,dict] = {}
+_cancelled: dict[str,float] = {}
 TTL = 3600
 
 
@@ -86,7 +86,7 @@ async def health():
     cleanup_jobs()
     soffice = find_libreoffice()
     return {'ok':True,'offline':True,'office':bool(soffice),
-            'version':'1.4.0','engine':f'PyMuPDF {fitz.VersionBind}',
+            'version':'1.7.0-dev','engine':f'PyMuPDF {fitz.VersionBind}',
             'tools':len(ALL_TOOLS)}
 
 
@@ -99,7 +99,7 @@ def check_inputs(tool, uploads):
             raise ToolError(f'{f.filename or "Unnamed file"} is not supported. Allowed: {", ".join(sorted(exts))}')
     if tool == 'merge' and len(uploads) < 2:
         raise ToolError('Select at least two PDF files to merge.')
-    if tool in ('split','remove','extract') and len(uploads) != 1:
+    if tool in ('split','remove','extract','crop','pdf-text','remove-metadata','redact') and len(uploads) != 1:
         raise ToolError(f'{tool.title()} PDF accepts exactly one PDF. Select one file.')
 
 
@@ -133,12 +133,20 @@ async def run_tool(tool: str, request: Request):
     progress_id=request.headers.get('X-Paperlane-Job', '')
     if not re.fullmatch(r'[a-f0-9]{32}',progress_id):
         progress_id=''
-    def progress(pct, message):
+    def progress(pct, message, check_cancel=True):
         if progress_id:
             with _lock:
-                _progress[progress_id]={'percent':int(pct),'message':message,'updated':time.time()}
-    progress(1,'Receiving local files')
+                cancelled = progress_id in _cancelled
+                if not cancelled or not check_cancel:
+                    _progress[progress_id] = {
+                        'percent':int(pct), 'message':message, 'updated':time.time()
+                    }
+            if cancelled and check_cancel:
+                raise ToolError('Operation cancelled.')
+    # Put the first report inside try; pre-registered cancellations are
+    # checked after receiving input, so the temporary folder is cleaned.
     try:
+        progress(1,'Receiving local files',check_cancel=False)
         form,uploads=await uploaded_parts(request)
         if not uploads:
             raise ToolError('Choose your files first.')
@@ -160,15 +168,35 @@ async def run_tool(tool: str, request: Request):
         return {'ok':True,'filename':filename,'download_url':f'/api/download/{token}',
                 'bytes':output.stat().st_size}
     except ToolError as ex:
-        progress(0,'Processing failed')
+        progress(0,'Processing cancelled' if str(ex)=='Operation cancelled.' else 'Processing failed',check_cancel=False)
         shutil.rmtree(temp,ignore_errors=True)
         return JSONResponse({'error':str(ex)},status_code=400)
     except Exception as ex:
-        progress(0,'Processing failed')
+        progress(0,'Processing failed',check_cancel=False)
         shutil.rmtree(temp,ignore_errors=True)
         import traceback
         traceback.print_exc()
         return JSONResponse({'error':f'Processing failed: {ex}'},status_code=500)
+    finally:
+        if progress_id:
+            with _lock:
+                _cancelled.pop(progress_id,None)
+
+
+@app.post('/api/cancel/{job_id}')
+async def cancel_job(job_id: str):
+    if not re.fullmatch(r'[a-f0-9]{32}',job_id):
+        raise HTTPException(status_code=404,detail='Invalid job.')
+    with _lock:
+        now=time.time()
+        for key,created in list(_cancelled.items()):
+            if now-created>TTL:
+                del _cancelled[key]
+        _cancelled[job_id]=now
+        _progress[job_id]={
+            'percent':0,'message':'Cancelling operation...', 'updated':now
+        }
+    return {'ok':True,'message':'Cancellation requested'}
 
 
 @app.get('/api/progress/{job_id}')
@@ -192,8 +220,37 @@ async def download(token: str):
         raise HTTPException(status_code=404,detail='Download expired. Process the files again.')
     path,_,filename,_=data
     return FileResponse(path,filename=filename,media_type=(
-        'application/zip' if filename.lower().endswith('.zip') else 'application/pdf'
+        'text/plain; charset=utf-8' if filename.lower().endswith('.txt') else 'application/zip' if filename.lower().endswith('.zip') else 'application/pdf'
         if filename.lower().endswith('.pdf') else 'application/octet-stream'))
+
+
+@app.post('/api/metadata')
+async def inspect_metadata(request: Request):
+    temp=Path(tempfile.mkdtemp(prefix='paperlane_metadata_'))
+    try:
+        form,uploads=await uploaded_parts(request)
+        if len(uploads)!=1 or Path(uploads[0].filename or '').suffix.lower()!='.pdf':
+            raise ToolError('Choose exactly one PDF.')
+        paths,_=await store_files(uploads,temp)
+        with get_pdf(paths[0],str(form.get('password',''))) as doc:
+            metadata=doc.metadata or {}
+            labels=(
+                ('title','Title'), ('author','Author'),
+                ('subject','Subject'), ('keywords','Keywords'),
+                ('creator','Created with'), ('producer','PDF producer'),
+                ('creationDate','Creation date'),
+                ('modDate','Modified date'), ('trapped','Trapped')
+            )
+            fields=[{'label':label,'value':str(metadata.get(key,''))[:2000]}
+                    for key,label in labels if metadata.get(key)]
+            xmp=bool(doc.get_xml_metadata())
+        return {'ok':True,'fields':fields,'xmp':xmp}
+    except ToolError as ex:
+        return JSONResponse({'error':str(ex)},status_code=400)
+    except Exception as ex:
+        return JSONResponse({'error':f'Could not read PDF properties: {ex}'},status_code=500)
+    finally:
+        shutil.rmtree(temp,ignore_errors=True)
 
 
 @app.post('/api/inspect')
@@ -206,13 +263,23 @@ async def inspect_pdf(request: Request):
         paths,_=await store_files(uploads[:1],tmp)
         start=max(0,int(form.get('start','0')))
         count=min(48,max(1,int(form.get('count','36'))))
+        max_size=min(
+            1100,
+            max(220,int(form.get('max_size','220')))
+        )
         pwd=str(form.get('password',''))
         with get_pdf(paths[0],pwd) as doc:
             total=doc.page_count
             imgs=[]
             for i in range(start,min(start+count,total)):
                 page=doc[i]
-                scale=min(.4,220/max(page.rect.width,page.rect.height))
+                scale=min(
+                    2.0 if max_size>220 else .4,
+                    max_size/max(
+                        page.rect.width,
+                        page.rect.height
+                    )
+                )
                 pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False,colorspace=fitz.csRGB)
                 with Image.frombytes('RGB',(pix.width,pix.height),pix.samples) as img:
                     b=io.BytesIO()
