@@ -8,26 +8,11 @@
   - JPG to PDF image ordering
   - Tool information
   - Clean navigation
-  - Scan to PDF removed from visible toolkit
 
   Loaded after app.js.
 */
 
 (() => {
-  // ------------------------------------------
-  // Remove Scan to PDF from the frontend
-  // ------------------------------------------
-
-  categories.forEach(category => {
-    category.items = category.items.filter(
-      item => item[0] !== 'scan-pdf'
-    );
-  });
-
-  delete tools['scan-pdf'];
-  imageTools.delete('scan-pdf');
-  delete acceptMap['scan-pdf'];
-
   const baseToolOptions = toolOptions;
   const baseRenderFiles = renderFiles;
   const baseOpenTool = openTool;
@@ -113,51 +98,12 @@
   // ------------------------------------------
 
   toolOptions = function(id) {
-    if(toolInfo[id]) {
-      return infoBox(toolInfo[id]);
-    }
-
-    const html = baseToolOptions(id);
-    const wrapper = document.createElement('div');
-
-    wrapper.innerHTML = html;
-
-    // Keep source-password settings for
-    // single-PDF tools only.
-    const multiplePdf =
-      pdfTools.has(id) &&
-      !singleFileTools.has(id);
-
-    if(multiplePdf) {
-      const group = wrapper
-        .querySelector('input[name="password"]')
-        ?.closest('.setting-group');
-
-      if(group) {
-        const previous = group.previousElementSibling;
-
-        if(previous?.classList.contains('setting-divider')) {
-          previous.remove();
-        }
-
-        group.remove();
-      }
-    }
-
-    // JPG to PDF retains its existing
-    // page-size and margin settings.
-    if(id === 'jpg-pdf') {
-      const note = document.createElement('div');
-      note.className = 'setting-note tool-information';
-      note.textContent =
-        'Drag the image previews to arrange the PDF page order.';
-
-      wrapper.append(note);
-    }
-
-    const result = wrapper.innerHTML.trim();
-
-    return result || infoBox(
+    if(toolInfo[id])return infoBox(toolInfo[id]);
+    const html=baseToolOptions(id);
+    const note=id==='jpg-pdf'
+      ?infoBox('Drag the image previews to arrange the PDF page order.')
+      :'';
+    return (html+note).trim()||infoBox(
       'Select files and process them using this tool.'
     );
   };

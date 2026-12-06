@@ -5,7 +5,6 @@ import atexit
 import base64
 import io
 import json
-import os
 import re
 import secrets
 import shutil
@@ -18,7 +17,7 @@ from pathlib import Path
 import pymupdf as fitz
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from starlette.datastructures import UploadFile as StarletteUploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from starlette.concurrency import run_in_threadpool
@@ -87,7 +86,7 @@ async def health():
     cleanup_jobs()
     soffice = find_libreoffice()
     return {'ok':True,'offline':True,'office':bool(soffice),
-            'version':'1.4.0','engine':f'PyMuPDF {fitz.VersionBind}',
+            'version':'1.7.0-dev','engine':f'PyMuPDF {fitz.VersionBind}',
             'tools':len(ALL_TOOLS)}
 
 
