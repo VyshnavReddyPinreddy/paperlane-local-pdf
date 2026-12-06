@@ -258,7 +258,7 @@ function openTool(id){
   state.redactPage=0;
 
   ensureRedactEditor();
-  if($('redactEditor'))$('redactEditor').hidden=id!=='redact';
+  if($('redactEditor'))$('redactEditor').hidden=id!=='redact'||!state.files.length||!state.pages.length;
 
   ensureCropEditor();
 
