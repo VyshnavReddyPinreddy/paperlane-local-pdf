@@ -14,7 +14,8 @@ from PIL import Image, ImageOps
 
 PDF_TOOLS = {
     'merge', 'split', 'remove', 'extract', 'organize', 'compress',
-    'pdf-jpg', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
+    'pdf-jpg', 'pdf-text', 'crop', 'rotate', 'page-numbers', 'watermark', 'unlock', 'protect',
+    'remove-metadata', 'redact',
 }
 
 IMAGE_TOOLS = {'jpg-pdf'}
@@ -392,6 +393,107 @@ def tool_single(
     n = doc.page_count
     out = dest_dir / (base + '.pdf')
 
+    if tool == 'redact':
+        entries = opts.get('redactions')
+        if not isinstance(entries, list) or not entries:
+            doc.close()
+            raise ToolError('Draw at least one area to redact.')
+        if len(entries) > 10000:
+            doc.close()
+            raise ToolError('Too many redaction areas.')
+        work = {}
+        for item in entries:
+            if not isinstance(item, dict):
+                doc.close()
+                raise ToolError('Invalid redaction entry.')
+            i = item.get('page')
+            raw = item.get('rect')
+            if (isinstance(i, bool) or not isinstance(i, int)
+                    or not 0 <= i < n):
+                doc.close()
+                raise ToolError('Invalid redaction page.')
+            if (not isinstance(raw, (list, tuple)) or len(raw) != 4
+                    or any(isinstance(x, bool) or not isinstance(x, (int, float))
+                           or not math.isfinite(x) for x in raw)):
+                doc.close()
+                raise ToolError('Invalid redaction rectangle.')
+            x0,y0,x1,y1 = map(float, raw)
+            if not (0<=x0<x1<=1 and 0<=y0<y1<=1
+                    and x1-x0>=.005 and y1-y0>=.005):
+                doc.close()
+                raise ToolError('Redaction area is too small or outside the page.')
+            work.setdefault(i, []).append((x0,y0,x1,y1))
+
+        for j, (i, areas) in enumerate(sorted(work.items()), 1):
+            page = doc[i]
+            visible = page.rect
+            for x0,y0,x1,y1 in areas:
+                box = fitz.Rect(x0*visible.width,y0*visible.height,
+                                x1*visible.width,y1*visible.height)
+                box = box * page.derotation_matrix
+                offset = page.cropbox_position
+                box = fitz.Rect(box.x0+offset.x,box.y0+offset.y,
+                                box.x1+offset.x,box.y1+offset.y)
+                box = box & page.cropbox
+                if box.is_empty or box.width < 1 or box.height < 1:
+                    doc.close()
+                    raise ToolError('Redaction area invalid on page '+str(i+1))
+                page.add_redact_annot(box, fill=(0,0,0), cross_out=False)
+            # Remove text, replace affected image pixels, and remove
+            # touched vector graphics instead of only drawing a box.
+            page.apply_redactions(
+                images=fitz.PDF_REDACT_IMAGE_PIXELS,
+                graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED,
+                text=fitz.PDF_REDACT_TEXT_REMOVE
+            )
+            if progress:
+                progress(10+75*j/len(work),
+                         f'Redacted {j} of {len(work)} selected pages')
+        save_pdf(doc, out)
+        return [out]
+
+    if tool == 'remove-metadata':
+        # Clear ordinary Info dictionary fields and document-level XMP.
+        # Detach the trailer /Info reference too: keeping that reference
+        # may expose old fields in some PDF readers and unusual PDFs.
+        doc.set_metadata({})
+        doc.del_xml_metadata()
+        doc.xref_set_key(-1, 'Info', 'null')
+        if progress:
+            progress(75, 'Removing document metadata')
+
+        save_pdf(doc, out)  # Saves a new PDF; never edits the input.
+
+        # Reopen the actual output, not the in-memory document.
+        try:
+            with fitz.open(str(out)) as verified:
+                fields = (
+                    'title', 'author', 'subject', 'keywords',
+                    'creator', 'producer', 'creationDate',
+                    'modDate', 'trapped'
+                )
+                remaining = [k for k in fields
+                             if (verified.metadata or {}).get(k)]
+                xmp = bool(verified.get_xml_metadata())
+                info_type, info_value = verified.xref_get_key(-1, 'Info')
+                if remaining or xmp or info_type != 'null':
+                    errors = remaining[:]
+                    if xmp:
+                        errors.append('XMP metadata')
+                    if info_type != 'null':
+                        errors.append('PDF trailer Info')
+                    raise ToolError(
+                        'Metadata cleanup verification failed: '
+                        + ', '.join(errors)
+                    )
+        except Exception:
+            out.unlink(missing_ok=True)
+            raise
+
+        if progress:
+            progress(88, 'Metadata removal verified')
+        return [out]
+
     if tool == 'split':
         mode = str(opts.get('mode', 'every'))
         if mode == 'every':
@@ -432,7 +534,7 @@ def tool_single(
         doc.close()
         return output
 
-    if tool == 'remove':
+    elif tool == 'remove':
         gone = set(flat_unique(
             parse_groups(
                 str(opts.get('ranges', '')), n
@@ -452,10 +554,8 @@ def tool_single(
         groups = parse_groups(
             str(opts.get('ranges', '')),
             n,
-            required=False
+            required=True
         )
-        if not groups:
-            groups = [list(range(n))]
 
         if opts.get('separate'):
             output = []
@@ -479,6 +579,152 @@ def tool_single(
             return output
 
         doc.select(flat_unique(groups))
+
+    elif tool == 'crop':
+        scope = str(
+            opts.get('crop_scope', 'current')
+        )
+
+        def validate_rect(raw):
+            if (
+                not isinstance(raw, (list, tuple)) or
+                len(raw) != 4 or
+                any(
+                    isinstance(v, bool) or
+                    not isinstance(v, (int, float)) or
+                    not math.isfinite(v)
+                    for v in raw
+                )
+            ):
+                raise ToolError(
+                    'Choose a valid crop rectangle.'
+                )
+
+            x0, y0, x1, y1 = map(float, raw)
+
+            if not (
+                0 <= x0 < x1 <= 1 and
+                0 <= y0 < y1 <= 1 and
+                x1-x0 >= .015 and
+                y1-y0 >= .015
+            ):
+                raise ToolError(
+                    'Crop area is too small or invalid.'
+                )
+
+            return x0, y0, x1, y1
+
+        if scope == 'individual':
+            entries = opts.get('crop_pages')
+
+            if not isinstance(entries, list) or not entries:
+                doc.close()
+                raise ToolError(
+                    'Select at least one page to crop.'
+                )
+
+            work = []
+            seen = set()
+
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    doc.close()
+                    raise ToolError('Invalid crop page entry.')
+
+                i = entry.get('page')
+
+                if (
+                    isinstance(i, bool) or
+                    not isinstance(i, int) or
+                    not 0 <= i < n or
+                    i in seen
+                ):
+                    doc.close()
+                    raise ToolError('Invalid or repeated crop page.')
+
+                rect = validate_rect(entry.get('rect'))
+                seen.add(i)
+                work.append((i, rect))
+
+        else:
+            rect = validate_rect(
+                opts.get('crop_rect')
+            )
+
+            if scope == 'current':
+                i = opts.get('crop_page', 0)
+
+                if (
+                    isinstance(i, bool) or
+                    not isinstance(i, int) or
+                    not 0 <= i < n
+                ):
+                    doc.close()
+                    raise ToolError('Invalid page for cropping.')
+
+                indices = [i]
+
+            elif scope == 'ranges':
+                indices = flat_unique(
+                    parse_groups(
+                        str(opts.get('crop_ranges', '')),
+                        n
+                    )
+                )
+
+            elif scope == 'all':
+                indices = list(range(n))
+
+            else:
+                doc.close()
+                raise ToolError('Invalid crop scope.')
+
+            work = [(i, rect) for i in indices]
+
+        for j, (i, rect) in enumerate(work, 1):
+            page = doc[i]
+            x0, y0, x1, y1 = rect
+
+            visible = page.rect
+
+            region = fitz.Rect(
+                x0*visible.width,
+                y0*visible.height,
+                x1*visible.width,
+                y1*visible.height
+            )
+
+            region = region * page.derotation_matrix
+            offset = page.cropbox_position
+
+            region = fitz.Rect(
+                region.x0+offset.x,
+                region.y0+offset.y,
+                region.x1+offset.x,
+                region.y1+offset.y
+            )
+
+            region = region & page.cropbox
+            region = region & page.mediabox
+
+            if (
+                region.is_empty or
+                region.width < 2 or
+                region.height < 2
+            ):
+                doc.close()
+                raise ToolError(
+                    'Crop area is invalid on page '
+                    + str(i+1)
+                )
+
+            page.set_cropbox(region)
+
+            if progress:
+                progress(
+                    10+75*j/len(work),
+                    f'Cropped {j} of {len(work)} pages'
+                )
 
     elif tool == 'organize':
         pages = opts.get('pages')
@@ -878,6 +1124,11 @@ def process(
             'Choose at least one input file.'
         )
 
+    if tool == 'redact' and len(inputs) != 1:
+        raise ToolError('Choose exactly one PDF to redact.')
+    if tool == 'remove-metadata' and len(inputs) != 1:
+        raise ToolError('Choose exactly one PDF to remove metadata.')
+
     outdir = tmp / 'outputs'
     outdir.mkdir(exist_ok=True)
     results = []
@@ -970,6 +1221,69 @@ def process(
                 f'Converted document {i} of {len(inputs)}'
             )
 
+    elif tool == 'pdf-text':
+        if len(inputs) != 1:
+            raise ToolError('Choose exactly one PDF for text extraction.')
+
+        mode = str(opts.get('text_mode', 'auto'))
+        if mode not in ('auto', 'direct', 'ocr'):
+            raise ToolError('Invalid text extraction method.')
+
+        src = inputs[0]
+        lines = []
+        with get_pdf(src, str(opts.get('password',''))) as doc:
+            total = doc.page_count
+            for i, page in enumerate(doc):
+                raw = page.get_text('text', sort=True)
+                need_ocr = mode == 'ocr' or (mode == 'auto' and not raw.strip())
+                if need_ocr:
+                    # PyMuPDF includes its own Tesseract integration.
+                    # It only needs English recognition data.
+                    import os
+                    import sys
+                    bundle = Path(getattr(
+                        sys, '_MEIPASS', Path(__file__).resolve().parent
+                    ))
+                    candidates = [
+                        bundle / 'tessdata',
+                        Path(__file__).resolve().parent / 'tessdata',
+                    ]
+                    env_dir = os.environ.get('TESSDATA_PREFIX')
+                    if env_dir:
+                        candidates.append(Path(env_dir))
+                    candidates.extend([
+                        Path('C:/Program Files/Tesseract-OCR/tessdata'),
+                        Path('C:/Program Files (x86)/Tesseract-OCR/tessdata'),
+                        Path('/usr/share/tesseract-ocr/5/tessdata'),
+                        Path('/usr/share/tessdata'),
+                        Path('/opt/homebrew/share/tessdata'),
+                    ])
+                    tessdata = next((
+                        str(p) for p in candidates
+                        if (p / 'eng.traineddata').is_file()
+                    ), '')
+                    if not tessdata:
+                        raise ToolError(
+                            'English OCR model not found. The Paperlane '
+                            'tessdata/eng.traineddata asset is missing. '
+                            'Reinstall Paperlane with OCR assets, or '
+                            'restore the English OCR model.'
+                        )
+                    try:
+                        tp = page.get_textpage_ocr(
+                            flags=3, language='eng', dpi=300,
+                            full=True, tessdata=tessdata
+                        )
+                        raw = page.get_text('text', textpage=tp, sort=True)
+                    except Exception as ex:
+                        raise ToolError('OCR failed on page '+str(i+1)+': '+str(ex)) from ex
+                lines.append('--- Page '+str(i+1)+' ---\n'+raw.strip())
+                report(10+75*(i+1)/max(total,1),
+                       'Extracted page '+str(i+1)+' of '+str(total))
+        dest = outdir / (clean_stem(names[0])+'_text.txt')
+        dest.write_text('\n\n'.join(lines)+'\n',encoding='utf-8')
+        results.append(dest)
+
     elif tool == 'pdf-jpg':
         dpi = integer(
             opts.get('dpi', 150),
@@ -1050,6 +1364,9 @@ def process(
                 'organize': '_organized',
                 'compress': '_compressed',
                 'rotate': '_rotated',
+                'crop': '_cropped',
+                'redact': '_redacted',
+                'remove-metadata': '_metadata_removed',
                 'page-numbers': '_numbered',
                 'watermark': '_watermarked',
                 'unlock': '_unlocked',

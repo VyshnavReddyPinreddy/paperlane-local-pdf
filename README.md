@@ -24,18 +24,22 @@ You can also visit [GitHub Releases](https://github.com/VyshnavReddyPinreddy/pap
 
 ## 🛠️ Available Tools
 
-Paperlane includes **17 PDF tools**.
+Paperlane includes **21 PDF tools**.
 
 | Category | Tools |
 |---|---|
 | Organize PDF | Merge PDF, Split PDF, Remove Pages, Extract Pages, Organize PDF |
 | Optimize PDF | Compress PDF |
 | Convert to PDF | JPG to PDF, Word to PDF, PowerPoint to PDF, Excel to PDF, HTML to PDF |
-| Convert from PDF | PDF to JPG |
-| Edit PDF | Rotate PDF, Add Page Numbers, Add Watermark |
-| PDF Security | Unlock PDF, Protect PDF |
+| Convert from PDF | PDF to JPG, PDF to Text (English OCR) |
+| Edit PDF | Rotate PDF, Crop PDF, Redact PDF, Add Page Numbers, Add Watermark |
+| PDF Security | Unlock PDF, Protect PDF, Remove PDF Metadata |
 
 ### Features
+
+- **OCR:** Extract English text locally from scanned PDFs and images within PDFs.
+- **Redaction:** Permanently remove selected content in a new output PDF.
+- **Metadata removal:** Clear standard PDF document information and XMP metadata.
 
 - **Drag-and-drop files:** Add documents easily.
 - **File previews:** See PDFs and images before processing.

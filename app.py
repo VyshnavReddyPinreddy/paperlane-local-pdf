@@ -38,7 +38,7 @@ from engine import (
 )
 
 BASE = Path(__file__).resolve().parent
-VERSION = '1.6.0'
+VERSION = '1.7.0-dev'
 APP_ID = 'paperlane'
 HOST = '127.0.0.1'
 DEFAULT_PORT = 8765
@@ -69,6 +69,7 @@ app.mount(
 _jobs: dict[str,tuple[Path,Path,str,float]] = {}
 _lock = threading.Lock()
 _progress: dict[str,dict] = {}
+_cancelled: dict[str,float] = {}
 TTL = 3600
 
 _last_heartbeat = time.monotonic()
@@ -271,30 +272,16 @@ async def health():
 
 
 def check_inputs(tool, uploads):
-    exts = (
-        IMAGE_EXTS if tool in IMAGE_TOOLS else
-        OFFICE_TOOLS.get(tool,set()) if tool in OFFICE_TOOLS
-        else {'.pdf'}
-    )
-
-    for file in uploads:
-        suffix = Path(file.filename or '').suffix.lower()
-
+    exts = IMAGE_EXTS if tool in IMAGE_TOOLS else (
+        OFFICE_TOOLS.get(tool,set()) if tool in OFFICE_TOOLS else {'.pdf'})
+    for f in uploads:
+        suffix=Path(f.filename or '').suffix.lower()
         if suffix not in exts:
-            raise ToolError(
-                f'{file.filename or "Unnamed file"} is not supported. '
-                f'Allowed: {", ".join(sorted(exts))}'
-            )
-
+            raise ToolError(f'{f.filename or "Unnamed file"} is not supported. Allowed: {", ".join(sorted(exts))}')
     if tool == 'merge' and len(uploads) < 2:
-        raise ToolError(
-            'Select at least two PDF files to merge.'
-        )
-
-    if tool in ('split','remove','extract') and len(uploads) != 1:
-        raise ToolError(
-            f'{tool.title()} PDF accepts exactly one PDF. Select one file.'
-        )
+        raise ToolError('Select at least two PDF files to merge.')
+    if tool in ('split','remove','extract','crop','pdf-text','remove-metadata','redact') and len(uploads) != 1:
+        raise ToolError(f'{tool.title()} PDF accepts exactly one PDF. Select one file.')
 
 
 async def store_files(uploads: list[UploadFile], tmp: Path):
@@ -340,276 +327,170 @@ async def uploaded_parts(request):
 @app.post('/api/run/{tool}')
 async def run_tool(tool: str, request: Request):
     if tool not in ALL_TOOLS:
-        raise HTTPException(
-            status_code=404,
-            detail='Unknown tool.'
-        )
-
-    temp = Path(
-        tempfile.mkdtemp(prefix='paperlane_')
-    )
-
-    progress_id = request.headers.get('X-Paperlane-Job','')
-
-    if not re.fullmatch(r'[a-f0-9]{32}', progress_id):
-        progress_id = ''
-
-    def progress(pct, message):
+        raise HTTPException(status_code=404,detail='Unknown tool.')
+    temp=Path(tempfile.mkdtemp(prefix='paperlane_'))
+    progress_id=request.headers.get('X-Paperlane-Job', '')
+    if not re.fullmatch(r'[a-f0-9]{32}',progress_id):
+        progress_id=''
+    def progress(pct, message, check_cancel=True):
         if progress_id:
             with _lock:
-                _progress[progress_id] = {
-                    'percent':int(pct),
-                    'message':message,
-                    'updated':time.time()
-                }
-
-    progress(1,'Receiving local files')
-
+                cancelled = progress_id in _cancelled
+                if not cancelled or not check_cancel:
+                    _progress[progress_id] = {
+                        'percent':int(pct), 'message':message, 'updated':time.time()
+                    }
+            if cancelled and check_cancel:
+                raise ToolError('Operation cancelled.')
+    # Put the first report inside try; pre-registered cancellations are
+    # checked after receiving input, so the temporary folder is cleaned.
     try:
-        form, uploads = await uploaded_parts(request)
-
+        progress(1,'Receiving local files',check_cancel=False)
+        form,uploads=await uploaded_parts(request)
         if not uploads:
             raise ToolError('Choose your files first.')
-
-        check_inputs(tool, uploads)
-
+        check_inputs(tool,uploads)
         try:
-            opts = json.loads(form.get('options','{}'))
-        except (ValueError, TypeError):
-            raise ToolError(
-                'Invalid processing options.'
-            )
-
+            opts=json.loads(form.get('options','{}'))
+        except (ValueError,TypeError):
+            raise ToolError('Invalid processing options.')
         if not isinstance(opts,dict):
-            raise ToolError(
-                'Invalid processing options.'
-            )
-
-        paths, names = await store_files(
-            uploads,
-            temp
-        )
-
-        progress(
-            5,
-            'Files received; starting processing'
-        )
-
-        output, filename = await run_in_threadpool(
-            process,
-            tool,
-            paths,
-            names,
-            opts,
-            temp,
-            progress
-        )
-
-        token = secrets.token_urlsafe(24)
-
+            raise ToolError('Invalid processing options.')
+        paths,names=await store_files(uploads,temp)
+        progress(5,'Files received; starting processing')
+        output,filename=await run_in_threadpool(process,tool,paths,names,opts,temp,progress)
+        token=secrets.token_urlsafe(24)
         with _lock:
-            _jobs[token] = (
-                output,
-                temp,
-                filename,
-                time.time()
-            )
-
+            _jobs[token]=(output,temp,filename,time.time())
         progress(100,'Ready to download')
         cleanup_jobs()
-
-        return {
-            'ok':True,
-            'filename':filename,
-            'download_url':f'/api/download/{token}',
-            'bytes':output.stat().st_size
-        }
-
+        return {'ok':True,'filename':filename,'download_url':f'/api/download/{token}',
+                'bytes':output.stat().st_size}
     except ToolError as ex:
-        progress(0,'Processing failed')
+        progress(0,'Processing cancelled' if str(ex)=='Operation cancelled.' else 'Processing failed',check_cancel=False)
         shutil.rmtree(temp,ignore_errors=True)
-
-        return JSONResponse(
-            {'error':str(ex)},
-            status_code=400
-        )
-
+        return JSONResponse({'error':str(ex)},status_code=400)
     except Exception as ex:
-        progress(0,'Processing failed')
+        progress(0,'Processing failed',check_cancel=False)
         shutil.rmtree(temp,ignore_errors=True)
         logging.exception('Processing error')
+        return JSONResponse({'error':f'Processing failed: {ex}'},status_code=500)
+    finally:
+        if progress_id:
+            with _lock:
+                _cancelled.pop(progress_id,None)
 
-        return JSONResponse(
-            {'error':f'Processing failed: {ex}'},
-            status_code=500
-        )
+
+@app.post('/api/cancel/{job_id}')
+async def cancel_job(job_id: str):
+    if not re.fullmatch(r'[a-f0-9]{32}',job_id):
+        raise HTTPException(status_code=404,detail='Invalid job.')
+    with _lock:
+        now=time.time()
+        for key,created in list(_cancelled.items()):
+            if now-created>TTL:
+                del _cancelled[key]
+        _cancelled[job_id]=now
+        _progress[job_id]={
+            'percent':0,'message':'Cancelling operation...', 'updated':now
+        }
+    return {'ok':True,'message':'Cancellation requested'}
 
 
 @app.get('/api/progress/{job_id}')
 async def job_progress(job_id: str):
-    if not re.fullmatch(r'[a-f0-9]{32}', job_id):
-        raise HTTPException(
-            status_code=404,
-            detail='Invalid job.'
-        )
-
+    if not re.fullmatch(r'[a-f0-9]{32}',job_id):
+        raise HTTPException(status_code=404,detail='Invalid job.')
     with _lock:
-        old = [
-            key
-            for key, value in _progress.items()
-            if time.time()-value['updated'] > TTL
-        ]
-
+        old=[key for key,value in _progress.items() if time.time()-value['updated']>TTL]
         for key in old:
             _progress.pop(key,None)
-
-        status = _progress.get(job_id)
-
-    return (
-        {
-            'percent':status['percent'],
-            'message':status['message']
-        }
-        if status
-        else {
-            'percent':0,
-            'message':'Preparing upload'
-        }
-    )
+        status=_progress.get(job_id)
+    return {'percent':status['percent'],'message':status['message']} if status else {'percent':0,'message':'Preparing upload'}
 
 
 @app.get('/api/download/{token}')
 async def download(token: str):
     cleanup_jobs()
-
     with _lock:
-        data = _jobs.get(token)
-
+        data=_jobs.get(token)
     if not data or not data[0].is_file():
-        raise HTTPException(
-            status_code=404,
-            detail='Download expired. Process the files again.'
-        )
+        raise HTTPException(status_code=404,detail='Download expired. Process the files again.')
+    path,_,filename,_=data
+    return FileResponse(path,filename=filename,media_type=(
+        'text/plain; charset=utf-8' if filename.lower().endswith('.txt') else 'application/zip' if filename.lower().endswith('.zip') else 'application/pdf'
+        if filename.lower().endswith('.pdf') else 'application/octet-stream'))
 
-    path, _, filename, _ = data
 
-    media_type = (
-        'application/zip'
-        if filename.lower().endswith('.zip')
-        else 'application/pdf'
-        if filename.lower().endswith('.pdf')
-        else 'application/octet-stream'
-    )
-
-    return FileResponse(
-        path,
-        filename=filename,
-        media_type=media_type
-    )
+@app.post('/api/metadata')
+async def inspect_metadata(request: Request):
+    temp=Path(tempfile.mkdtemp(prefix='paperlane_metadata_'))
+    try:
+        form,uploads=await uploaded_parts(request)
+        if len(uploads)!=1 or Path(uploads[0].filename or '').suffix.lower()!='.pdf':
+            raise ToolError('Choose exactly one PDF.')
+        paths,_=await store_files(uploads,temp)
+        with get_pdf(paths[0],str(form.get('password',''))) as doc:
+            metadata=doc.metadata or {}
+            labels=(
+                ('title','Title'), ('author','Author'),
+                ('subject','Subject'), ('keywords','Keywords'),
+                ('creator','Created with'), ('producer','PDF producer'),
+                ('creationDate','Creation date'),
+                ('modDate','Modified date'), ('trapped','Trapped')
+            )
+            fields=[{'label':label,'value':str(metadata.get(key,''))[:2000]}
+                    for key,label in labels if metadata.get(key)]
+            xmp=bool(doc.get_xml_metadata())
+        return {'ok':True,'fields':fields,'xmp':xmp}
+    except ToolError as ex:
+        return JSONResponse({'error':str(ex)},status_code=400)
+    except Exception as ex:
+        return JSONResponse({'error':f'Could not read PDF properties: {ex}'},status_code=500)
+    finally:
+        shutil.rmtree(temp,ignore_errors=True)
 
 
 @app.post('/api/inspect')
 async def inspect_pdf(request: Request):
-    tmp = Path(
-        tempfile.mkdtemp(prefix='paperlane_preview_')
-    )
-
+    tmp=Path(tempfile.mkdtemp(prefix='paperlane_preview_'))
     try:
-        form, uploads = await uploaded_parts(request)
-
-        if (
-            not uploads or
-            Path(uploads[0].filename or '').suffix.lower() != '.pdf'
-        ):
+        form,uploads=await uploaded_parts(request)
+        if not uploads or Path(uploads[0].filename or '').suffix.lower()!='.pdf':
             raise ToolError('Choose a valid PDF.')
-
-        paths, _ = await store_files(
-            uploads[:1],
-            tmp
+        paths,_=await store_files(uploads[:1],tmp)
+        start=max(0,int(form.get('start','0')))
+        count=min(48,max(1,int(form.get('count','36'))))
+        max_size=min(
+            1100,
+            max(220,int(form.get('max_size','220')))
         )
-
-        start = max(
-            0,
-            int(form.get('start','0'))
-        )
-
-        count = min(
-            48,
-            max(1,int(form.get('count','36')))
-        )
-
-        pwd = str(form.get('password',''))
-
+        pwd=str(form.get('password',''))
         with get_pdf(paths[0],pwd) as doc:
-            total = doc.page_count
-            imgs = []
-
-            for i in range(
-                start,
-                min(start+count,total)
-            ):
-                page = doc[i]
-                scale = min(
-                    .4,
-                    220/max(
+            total=doc.page_count
+            imgs=[]
+            for i in range(start,min(start+count,total)):
+                page=doc[i]
+                scale=min(
+                    2.0 if max_size>220 else .4,
+                    max_size/max(
                         page.rect.width,
                         page.rect.height
                     )
                 )
-
-                pix = page.get_pixmap(
-                    matrix=fitz.Matrix(scale,scale),
-                    alpha=False,
-                    colorspace=fitz.csRGB
-                )
-
-                with Image.frombytes(
-                    'RGB',
-                    (pix.width,pix.height),
-                    pix.samples
-                ) as img:
-                    buffer = io.BytesIO()
-                    img.save(
-                        buffer,
-                        'JPEG',
-                        quality=67,
-                        optimize=True
-                    )
-
-                imgs.append({
-                    'i':i,
-                    'src':'data:image/jpeg;base64,' +
-                    base64.b64encode(
-                        buffer.getvalue()
-                    ).decode('ascii')
-                })
-
-        return {
-            'ok':True,
-            'total':total,
-            'start':start,
-            'images':imgs
-        }
-
+                pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False,colorspace=fitz.csRGB)
+                with Image.frombytes('RGB',(pix.width,pix.height),pix.samples) as img:
+                    b=io.BytesIO()
+                    img.save(b,'JPEG',quality=67,optimize=True)
+                imgs.append({'i':i,'src':'data:image/jpeg;base64,'+base64.b64encode(b.getvalue()).decode('ascii')})
+        return {'ok':True,'total':total,'start':start,'images':imgs}
     except (ToolError,ValueError) as ex:
-        return JSONResponse(
-            {'error':str(ex)},
-            status_code=400
-        )
-
+        return JSONResponse({'error':str(ex)},status_code=400)
     except Exception as ex:
         logging.exception('PDF preview failed')
-
-        return JSONResponse(
-            {'error':f'Could not preview PDF: {ex}'},
-            status_code=500
-        )
-
+        return JSONResponse({'error':f'Could not preview PDF: {ex}'},status_code=500)
     finally:
-        shutil.rmtree(
-            tmp,
-            ignore_errors=True
-        )
+        shutil.rmtree(tmp,ignore_errors=True)
 
 
 # ------------------------------------------------
