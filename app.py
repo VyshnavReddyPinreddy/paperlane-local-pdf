@@ -38,7 +38,7 @@ from engine import (
 )
 
 BASE = Path(__file__).resolve().parent
-VERSION = '1.7.0-dev'
+VERSION = '1.7.0'
 APP_ID = 'paperlane'
 HOST = '127.0.0.1'
 DEFAULT_PORT = 8765
